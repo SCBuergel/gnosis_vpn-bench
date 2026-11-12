@@ -36,6 +36,7 @@ from typing import Any
 from ..host import Host
 from ..profiles import Profile
 from ..runs import Run, UserConfig, utc_now, write_private_json
+from ..status import balance_body
 from ..vpn import CtlError
 from .chain import WXHOPR_TOKEN, load_chain
 from .wallet import SAFE_ABI, Journal, fn, gas_price, require_web3, safe_call, token_contract
@@ -81,7 +82,7 @@ def read_balance(vpn: Any, name: str, attempts: int = BALANCE_ATTEMPTS, pause_s:
     """The worker's ``balance`` answer, retried: a busy worker can fail it once (ctl exit 70)."""
     for attempt in range(1, attempts + 1):
         try:
-            balance = vpn.ctl("balance", timeout_s=45).get("Balance", {}).get("Ok")
+            balance = balance_body(vpn.ctl("balance", timeout_s=45))
         except CtlError as error:
             log.warning("%s: balance unavailable (attempt %d of %d): %s", name, attempt, attempts, error)
             balance = None

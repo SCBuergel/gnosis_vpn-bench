@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 from .host import Host
 from .settings import CONNECTION_TIMEOUT_S, POLL_INTERVAL_S
-from .status import ClientStatus, Destination, parse_status
+from .status import ClientStatus, Destination, connect_accepted, parse_status, service_error
 
 log = logging.getLogger("gnosis_speedtest")
 
@@ -75,6 +75,10 @@ class VpnClient:
             ) from None
         if not isinstance(response, dict):
             raise CtlError(f"{self.host.name}: unexpected response {response!r:.200}")
+        error = service_error(response)
+        if error is not None:
+            # 1.0 answers ``{"type": "worker_offline"}`` and the like instead of a response.
+            raise CtlError(f"{self.host.name}: {CTL} {' '.join(args)} rc={result.returncode}: {error}")
         return response
 
     # -- status ----------------------------------------------------------
@@ -107,7 +111,7 @@ class VpnClient:
             log.error("connect failed for %s: %s", destination.id, exc)
             return False
         log.debug("connect response: %s", json.dumps(response)[:300])
-        if "Connect" not in response:
+        if not connect_accepted(response):
             log.error("connect rejected for %s: %s", destination.id, json.dumps(response)[:300])
             return False
         return True

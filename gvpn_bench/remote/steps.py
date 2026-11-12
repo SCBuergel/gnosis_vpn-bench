@@ -29,6 +29,7 @@ from ..results.store import (
     write_result,
 )
 from ..runs import Run, UserConfig, utc_now, write_private_json
+from ..status import balance_body
 from ..vpn import CtlError
 from . import deadline, guards, preflight
 from .backup import backup_identity, save_safe_info
@@ -262,7 +263,7 @@ def step_connect(user: UserConfig, run: Run, profile: Profile, target: Target) -
         # Every funded client has a Safe, connected or not: a client the exit
         # refused still needs its Safe info for recovery.
         try:
-            info = vpn_for(host, profile).ctl("balance", timeout_s=45).get("Balance", {}).get("Ok") or {}
+            info = balance_body(vpn_for(host, profile).ctl("balance", timeout_s=45)) or {}
         except CtlError as error:
             log.warning("%s: balance unavailable after connect: %s", host.name, error)
             info = {}

@@ -26,7 +26,7 @@ from typing import Any
 
 from ..host import Host, run_script
 from ..profiles import Profile
-from ..status import Destination
+from ..status import Destination, connect_accepted
 from ..vpn import CtlError, VpnClient
 
 log = logging.getLogger("gnosis_speedtest")
@@ -120,7 +120,7 @@ def connect_to(
     except CtlError as error:
         status_name = "control_timeout" if "timed out" in str(error) else "connect_rejected"
         return ConnectOutcome(host.name, status_name, str(error), destination=destination)
-    if "Connect" not in response:
+    if not connect_accepted(response):
         return ConnectOutcome(host.name, "connect_rejected", json.dumps(response)[:300], destination=destination)
     connected = False
     refused: list[str] = []

@@ -50,9 +50,14 @@ fi
 gnosis_vpn-ctl --version
 dpkg-query -W gnosisvpn
 
+# v4/v5 answer {"StartClient": "Started"}; 1.0 answers
+# {"type": "start_client", "data": {"type": "started"}} (or "already_running").
+ACCEPTED='(.StartClient == "Started" or .StartClient == "AlreadyRunning")
+    or (.type == "start_client" and (.data | type) == "object"
+        and (.data.type == "started" or .data.type == "already_running"))'
 for _ in $(seq 1 30); do
     RESPONSE=$(ctl -o json start-client 30m) || true
-    if printf '%s' "$RESPONSE" | jq -e '.StartClient == "Started" or .StartClient == "AlreadyRunning"' >/dev/null; then
+    if printf '%s' "$RESPONSE" | jq -e "$ACCEPTED" >/dev/null; then
         echo "worker started"
         exit 0
     fi
