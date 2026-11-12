@@ -3,7 +3,7 @@
 A *profile* combines four independent choices:
 
 * network   — which HOPR network the client joins (``networks.toml``)
-* channel   — the package channel (stable / experimental)
+* channel   — the package channel (stable / snapshot / experimental)
 * package   — an exact version + sha256 pin of the .deb
 * worker    — the client generation's process model (see ``WorkerModel``)
 
@@ -175,7 +175,7 @@ def _package(data: dict[str, Any]) -> PackagePin:
     if sha256 is not None and not _SHA256.fullmatch(sha256):
         raise ValueError("package sha256 must be 64 lowercase hex characters")
     channel = str(data["channel"])
-    if channel not in {"stable", "experimental"}:
+    if channel not in {"stable", "snapshot", "experimental"}:
         raise ValueError(f"unknown channel {channel!r}")
     return PackagePin(
         channel=channel,
