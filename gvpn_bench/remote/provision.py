@@ -2,11 +2,18 @@
 
 Order matters for safety:
 
-1. Refuse if the run already has an inventory or the profile is unpinned.
+1. Refuse if the run is already provisioned or the profile is unpinned.
 2. Schedule the deadline deletion timer *before* creating anything, so a
    billing cap exists even if this process dies right after a create.
 3. Create droplets one by one, saving the inventory after each.
 4. Wait for SSH and cloud-init, then install origin and clients in parallel.
+
+A provision that stopped part-way (an inventory exists, the ``provision``
+step is not marked done) resumes: it keeps the deletion timer it already
+set, reuses the inventory's droplets after checking each still exists and
+carries this run's tag, creates only the planned machines the inventory
+lacks (and only when no untracked droplet carries the tag), then prepares
+every machine again. Preparation is idempotent.
 """
 
 from __future__ import annotations
@@ -77,9 +84,14 @@ def machine_plan(run: Run) -> list[Plan]:
     return plans
 
 
+def resuming(run: Run) -> bool:
+    """True when an earlier provision created droplets but did not finish."""
+    return bool(load_inventory(run)) and not run.done("provision")
+
+
 def preflight(run: Run, profile: Profile) -> None:
-    if load_inventory(run):
-        raise RuntimeError("this run already has an inventory; refusing to provision twice")
+    if run.done("provision"):
+        raise RuntimeError("this run is already provisioned; refusing to provision twice")
     if not profile.package.pinned:
         raise RuntimeError(f"profile {profile.name} has no package pin (version, url, sha256)")
     if run.config.client_config is not None:
@@ -112,11 +124,14 @@ def make_ssh_key(run: Run) -> str:
     return key.with_suffix(".pub").read_text().strip()
 
 
-def create_machines(run: Run, api: Api, public_key: str) -> list[Machine]:
+def create_machines(
+    run: Run, api: Api, public_key: str, plans: list[Plan] | None = None, machines: list[Machine] | None = None
+) -> list[Machine]:
+    """Create *plans* (default: the whole plan), appending to *machines* and saving after each."""
     infra = run.config.infra
     tag = run_tag(run.config.id)
-    machines: list[Machine] = []
-    for plan in machine_plan(run):
+    machines = list(machines or [])
+    for plan in machine_plan(run) if plans is None else plans:
         droplet = api.create_droplet(
             name=droplet_name(run.config.id, plan.name),
             region=infra.region,
@@ -262,11 +277,38 @@ def system_info(host: Host) -> dict[str, Any]:
     return info
 
 
+def resume_machines(run: Run, api: Api, public_key: str) -> list[Machine]:
+    """The inventory's droplets, checked, plus any planned machine it lacks."""
+    if not (run.state / "deadline-timer.json").exists():
+        deadline.schedule(run)  # never expected: the timer is set before the first create
+    tag = run_tag(run.config.id)
+    machines = load_inventory(run)
+    for machine in machines:
+        droplet = api.get_droplet(machine.id)
+        if droplet is None:
+            raise RuntimeError(f"{machine.name} (droplet {machine.id}) no longer exists; destroy this run")
+        if tag not in droplet.get("tags", []):
+            raise RuntimeError(f"droplet {machine.id} lacks tag {tag}; refusing to reuse it")
+    known = {m.name for m in machines}
+    missing = [plan for plan in machine_plan(run) if plan.name not in known]
+    if missing:
+        untracked = {int(d["id"]) for d in api.droplets_with_tag(tag)} - {m.id for m in machines}
+        if untracked:
+            ids = ", ".join(str(i) for i in sorted(untracked))
+            raise RuntimeError(f"droplets {ids} carry {tag} but are not in the inventory; destroy this run")
+        machines = create_machines(run, api, public_key, missing, machines)
+    log.info("resuming provision with %s", ", ".join(m.name for m in machines))
+    return machines
+
+
 def provision(run: Run, profile: Profile, api: Api) -> list[Machine]:
     preflight(run, profile)
     public_key = make_ssh_key(run)
-    deadline.schedule(run)
-    machines = create_machines(run, api, public_key)
+    if load_inventory(run):
+        machines = resume_machines(run, api, public_key)
+    else:
+        deadline.schedule(run)
+        machines = create_machines(run, api, public_key)
     wait_for_addresses(run, api, machines)
     hosts = {m.name: host_for(run, m) for m in machines}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(hosts)) as pool:
@@ -285,6 +327,9 @@ def provision(run: Run, profile: Profile, api: Api) -> list[Machine]:
 def describe_plan(run: Run, profile: Profile) -> str:
     infra = run.config.infra
     lines = [f"Provision for run {run.config.id}:"]
+    if resuming(run):
+        names = ", ".join(m.name for m in load_inventory(run))
+        lines.append(f"  RESUMING: reuses the existing droplets ({names}) and keeps their deletion timer")
     for plan in machine_plan(run):
         lines.append(f"  {plan.name:<8} {plan.size:<6} {infra.provider} {infra.region}")
     lines.append(f"  package {profile.package.version} ({profile.package.channel}) on {profile.network.name}")

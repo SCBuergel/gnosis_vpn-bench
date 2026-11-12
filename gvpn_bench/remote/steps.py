@@ -71,6 +71,7 @@ def step_preflight(run: Run, profile: Profile) -> None:
 def step_provision(user: UserConfig, run: Run, profile: Profile) -> None:
     if not load_inventory(run):  # only before the first droplet; a resumed provision has passed it
         step_preflight(run, profile)
+    # provision() refuses a run already marked provisioned and resumes one that is not.
     provision(run, profile, api_for(user))
 
 
@@ -110,7 +111,8 @@ def capacity_preflight(user: UserConfig, run: Run, profile: Profile) -> list[str
     account access, a profile without a funding estimate) is reported, not fatal.
     """
     clients = run.config.infra.clients
-    needed = clients + 1  # the clients and the origin
+    # The clients and the origin, less the droplets a resumed provision reuses.
+    needed = max(clients + 1 - len(load_inventory(run)), 0)
     notes = []
     headroom = api_for(user).droplet_headroom()
     if headroom is None:

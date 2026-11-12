@@ -128,6 +128,13 @@ provenance.json); `report RUN` and `results push RUN` handle every target.
 4. Each client installs the profile's pinned package (sha256 checked) and
    starts its worker (v5: as a dedicated non-root user).
 
+If provisioning stopped part-way (the run has an inventory but `provision`
+is not marked done), running `provision RUN` or `execute RUN` again resumes
+it: the existing deletion timer stays, each inventory droplet must still
+exist and carry the run's tag, planned machines the inventory lacks are
+created only if no untracked droplet carries the tag, and every machine is
+prepared again. A run already marked provisioned is refused.
+
 ## 3. Fund
 
 ```bash

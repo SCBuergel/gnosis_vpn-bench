@@ -91,7 +91,9 @@ def test_inventory_is_saved_after_each_create(run):
 
 def test_preflight_refuses_second_provision_and_unpinned_profile(run, tmp_path):
     save_inventory(run, [Machine("origin", "origin", 1, "c-2", "fra1", "now", "192.0.2.1")])
-    with pytest.raises(RuntimeError, match="already has an inventory"):
+    provision.preflight(run, run.config.profile())  # an unfinished provision may resume
+    run.mark("provision", droplet_ids=[1])
+    with pytest.raises(RuntimeError, match="already provisioned"):
         provision.preflight(run, run.config.profile())
     import dataclasses
 
@@ -282,3 +284,111 @@ def test_identity_backup_before_and_after_safe_exists(run, tmp_path):
     files["hopr.id"] = b"changed"
     with pytest.raises(RuntimeError, match="changed"):
         backup.backup_identity(user, run, profile, host)
+
+
+# -- resumed provision ----------------------------------------------------------
+
+
+class DropletApi:
+    """Droplets in a dict; ``create_droplet`` records each create."""
+
+    def __init__(self, droplets: dict[int, dict] | None = None):
+        self.droplets = droplets or {}
+        self.created: list[str] = []
+
+    def create_droplet(self, *, name, region, size, image, user_data, tags):
+        droplet_id = 500 + len(self.created)
+        self.created.append(name)
+        self.droplets[droplet_id] = {
+            "id": droplet_id,
+            "status": "active",
+            "tags": tags,
+            "networks": {"v4": [{"type": "public", "ip_address": f"198.51.100.{len(self.created)}"}]},
+        }
+        return self.droplets[droplet_id]
+
+    def get_droplet(self, droplet_id):
+        return self.droplets.get(droplet_id)
+
+    def droplets_with_tag(self, tag):
+        return [d for d in self.droplets.values() if tag in d["tags"]]
+
+
+def _tagged(droplet_id: int, ip: str, tag: str) -> dict:
+    return {
+        "id": droplet_id,
+        "status": "active",
+        "tags": [tag],
+        "networks": {"v4": [{"type": "public", "ip_address": ip}]},
+    }
+
+
+@pytest.fixture
+def offline_provision(run, monkeypatch):
+    """provision() with every SSH, timer and install step replaced by a recorder."""
+    calls: dict[str, list] = {"schedule": [], "prepared": []}
+    monkeypatch.setattr(provision, "make_ssh_key", lambda run: "ssh-ed25519 AAAA test")
+    monkeypatch.setattr(provision.deadline, "schedule", lambda run: calls["schedule"].append(True))
+    monkeypatch.setattr(provision, "host_for", lambda run, m: FakeHostFactory(lambda argv, data: ok(), name=m.name))
+    monkeypatch.setattr(provision, "wait_ready", lambda host: None)
+    monkeypatch.setattr(provision, "prepare_origin", lambda run, host: calls["prepared"].append(host.name))
+    monkeypatch.setattr(provision, "prepare_client", lambda run, profile, host: calls["prepared"].append(host.name))
+    monkeypatch.setattr(provision, "system_info", lambda host: {"ctl_version": "1.0.0-rc.1"})
+    write_private_json(run.state / "deadline-timer.json", {"unit": "u", "seconds": 1, "set_at": "now"})
+    return calls
+
+
+def _full_inventory(run) -> tuple[list[Machine], dict[int, dict]]:
+    tag = run_tag(run.config.id)
+    names = [p.name for p in provision.machine_plan(run)]
+    machines = [
+        Machine(name, "origin" if name == "origin" else "client", 10 + i, "c-4", "fra1", "now", f"192.0.2.{10 + i}")
+        for i, name in enumerate(names)
+    ]
+    return machines, {m.id: _tagged(m.id, str(m.ip), tag) for m in machines}
+
+
+def test_resumed_provision_reuses_droplets_and_prepares_them(run, offline_provision):
+    machines, droplets = _full_inventory(run)
+    save_inventory(run, machines)
+    api = DropletApi(droplets)
+    assert provision.resuming(run)
+    assert "RESUMING" in provision.describe_plan(run, run.config.profile())
+    result = provision.provision(run, run.config.profile(), api)
+    assert api.created == [] and offline_provision["schedule"] == []
+    assert sorted(m.id for m in result) == sorted(droplets)
+    assert sorted(offline_provision["prepared"]) == sorted(m.name for m in machines)
+    assert run.done("provision") and not provision.resuming(run)
+    with pytest.raises(RuntimeError, match="already provisioned"):
+        provision.provision(run, run.config.profile(), api)
+
+
+def test_resumed_provision_creates_only_missing_machines(run, offline_provision):
+    machines, droplets = _full_inventory(run)
+    save_inventory(run, machines[:2])
+    api = DropletApi({m.id: droplets[m.id] for m in machines[:2]})
+    provision.provision(run, run.config.profile(), api)
+    assert [name.rsplit("-", 1)[-1] for name in api.created] == [m.name for m in machines[2:]]
+    assert sorted(m.name for m in load_inventory(run)) == sorted(m.name for m in machines)
+    assert offline_provision["schedule"] == []
+
+
+def test_resumed_provision_refuses_untracked_tagged_droplet(run, offline_provision):
+    machines, droplets = _full_inventory(run)
+    save_inventory(run, machines[:1])
+    api = DropletApi({**droplets, 99: _tagged(99, "192.0.2.99", run_tag(run.config.id))})
+    with pytest.raises(RuntimeError, match="not in the inventory"):
+        provision.provision(run, run.config.profile(), api)
+    assert api.created == [] and offline_provision["prepared"] == []
+
+
+def test_resumed_provision_refuses_a_gone_or_foreign_droplet(run, offline_provision):
+    machines, droplets = _full_inventory(run)
+    save_inventory(run, machines)
+    gone = DropletApi({k: v for k, v in droplets.items() if k != machines[1].id})
+    with pytest.raises(RuntimeError, match="no longer exists"):
+        provision.provision(run, run.config.profile(), gone)
+    foreign = DropletApi({**droplets, machines[0].id: {**droplets[machines[0].id], "tags": ["someone-else"]}})
+    with pytest.raises(RuntimeError, match="lacks tag"):
+        provision.provision(run, run.config.profile(), foreign)
+    assert offline_provision["prepared"] == [] and not run.done("provision")
