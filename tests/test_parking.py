@@ -374,3 +374,39 @@ def test_prepare_client_restores_a_parked_identity(user, monkeypatch):
     monkeypatch.setattr(parking, "restore", lambda u, run, profile, host, name: calls.append(("restore", name)))
     provision.prepare_client(run, run.config.profile(), FakeHost(lambda argv, data: ok(), name="client1"))
     assert calls[-2:] == [("restore", "nuc-client"), "start"]
+
+
+@pytest.mark.parametrize("error", [RuntimeError("create_droplet: 422"), KeyboardInterrupt()])
+def test_provision_failing_before_a_droplet_releases_the_claim(user, monkeypatch, error):
+    from gvpn_bench.remote import steps
+
+    run = persistent_run(user)
+
+    def fail(*a):
+        raise error
+
+    monkeypatch.setattr(steps, "step_preflight", lambda run, profile: None)
+    monkeypatch.setattr(steps, "provision", fail)
+    monkeypatch.setattr(steps, "api_for", lambda user: object())
+    with pytest.raises(type(error)):
+        steps.step_provision(user, run, run.config.profile())
+    assert parking.read_record(user, NETWORK, "nuc-client")["in_use_by"] is None
+
+
+def test_provision_failing_after_a_droplet_keeps_the_claim(user, monkeypatch):
+    from gvpn_bench.remote import steps
+    from gvpn_bench.remote.inventory import Machine, save_inventory
+
+    run = persistent_run(user)
+
+    def fail_after_create(*a):
+        save_inventory(run, [Machine("client1", "client", 7, "c-4", "fra1", "now", "192.0.2.1")])
+        raise RuntimeError("install failed")
+
+    monkeypatch.setattr(steps, "step_preflight", lambda run, profile: None)
+    monkeypatch.setattr(steps, "provision", fail_after_create)
+    monkeypatch.setattr(steps, "api_for", lambda user: object())
+    with pytest.raises(RuntimeError, match="install failed"):
+        steps.step_provision(user, run, run.config.profile())
+    # destroy (via teardown) releases it once the droplet is gone, or park takes over.
+    assert parking.read_record(user, NETWORK, "nuc-client")["in_use_by"] == "p1"

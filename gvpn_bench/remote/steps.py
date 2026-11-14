@@ -75,7 +75,14 @@ def step_provision(user: UserConfig, run: Run, profile: Profile) -> None:
 
         parking.begin(user, run, profile)  # claim a persistent identity before any droplet exists
     # provision() refuses a run already marked provisioned and resumes one that is not.
-    provision(run, profile, api_for(user))
+    try:
+        provision(run, profile, api_for(user))
+    except BaseException:
+        if not load_inventory(run):
+            # No droplet was ever recorded, so neither teardown nor destroy will
+            # run for it: free the claim here or it would block every later run.
+            _release_unused_identity(user, run, profile)
+        raise
 
 
 # -- fund ----------------------------------------------------------------------

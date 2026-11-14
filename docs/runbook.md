@@ -237,8 +237,9 @@ profile) keeps one funded client identity between runs:
   claim; then `destroy` deletes the droplets without the recovery check.
   The funds stay in the identity's Safe and channels. `recover` refuses
   such a run, because it would drain the identity.
-- If provisioning fails before the identity reached a client, `destroy`
-  releases the claim. If it reached a client, `destroy` refuses until
+- If provisioning fails before the identity reached a client, the claim
+  is released: by `provision` itself when no droplet was created, else by
+  `destroy`. If it reached a client, `destroy` refuses until
   `park RUN` has run. If the client is gone without a park (the deletion
   timer fired), the parked copy is older than the last session: set
   `in_use_by` in `parked.json` to `null` by hand only after accepting that.
