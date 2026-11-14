@@ -564,7 +564,8 @@ def _teardown(user: Any, run: Run, profile: Any) -> bool:
 
     try:
         persistent = run.config.persistent_identity
-        if persistent is not None and load_inventory(run) and not run.done("park") and run.done("fund"):
+        holds_identity = run.done("fund") or _restored(run)  # a restore can precede a failed provision
+        if persistent is not None and load_inventory(run) and not run.done("park") and holds_identity:
             print(f"Parking the identity as {persistent!r}: stopping the client and archiving its state…")
             print(f"Parked in {steps.step_park(user, run, profile)}; its funds and channels stay.")
         elif steps.funds_sent(run) and not run.done("recover"):
@@ -585,7 +586,10 @@ def _teardown(user: Any, run: Run, profile: Any) -> bool:
         if timer.exists():
             unit = json.loads(timer.read_text())["unit"]
             print(f"The deletion timer ({unit}) will still delete the droplets.")
-        print(f"Fix the cause, then run: recover {run.config.id} and destroy {run.config.id}")
+        if run.config.persistent_identity is not None:
+            print(f"Fix the cause, then run: park {run.config.id} and destroy {run.config.id}")
+        else:
+            print(f"Fix the cause, then run: recover {run.config.id} and destroy {run.config.id}")
         return False
 
 
@@ -620,10 +624,6 @@ def cmd_execute(args: argparse.Namespace) -> int:
         print("Teardown: recover all funds, then delete every droplet (also after errors or Ctrl-C).")
     if not confirm("Run all of this?", args.yes):
         return 1
-    if reusing and not run.done("provision"):
-        from .remote import parking
-
-        parking.claim(user, profile.network.name, persistent, run.config.id)  # before any droplet exists
     failure: BaseException | None = None
     try:
         if not run.done("provision"):

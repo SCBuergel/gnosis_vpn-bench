@@ -90,6 +90,10 @@ exit is measured and again before teardown (no prompt), then always
 recovers funds and deletes the droplets, also after an error or Ctrl-C.
 `--keep` leaves them running, but the deletion timer set at provisioning
 (`deadline_hours`, default 4) still deletes them.
+A run with `persistent_identity = "<name>"` keeps one funded client
+identity between runs and parks it instead of recovering; an exit that
+shares the operator's public IP needs `ssh_via_origin = true` (see
+[the runbook](docs/runbook.md#two-run-settings-for-special-cases)).
 The individual steps:
 
 ```bash
@@ -98,6 +102,7 @@ The individual steps:
 ./gnosis_vpn-bench connect RUN [--target NAME]
 ./gnosis_vpn-bench ladder RUN [--target NAME] [--passes N]   # and/or: sweep RUN; both push results
 ./gnosis_vpn-bench recover RUN       # asks first; returns funds
+./gnosis_vpn-bench park RUN          # persistent_identity runs: archive the funded identity instead
 ./gnosis_vpn-bench destroy RUN       # asks first; deletes this run's VMs
 ./gnosis_vpn-bench status RUN
 ./gnosis_vpn-bench report RUN

@@ -103,7 +103,8 @@ loudly (`RESULTS NOT PUSHED`) but never blocks teardown or the deletion
 timer; retry with `results push RUN`. Teardown (recover, then
 destroy) always runs at the end, including after an error or Ctrl-C. If
 teardown itself fails, it says so; the deletion timer is still armed, and
-`recover RUN` / `destroy RUN` can be rerun by hand. `--keep` skips
+`recover RUN` / `destroy RUN` (`park RUN` / `destroy RUN` for a
+`persistent_identity` run) can be rerun by hand. `--keep` skips
 teardown; the timer still deletes the droplets at the deadline.
 
 Results land in `RUN/results/<target>/` (result.json, report.html,
@@ -213,6 +214,38 @@ with `step <name> finished: exit <code>`. A run's last line is `step
 destroy finished` when the steps run one by one, and `step execute
 finished` for `execute` (which recovers and destroys inside itself); a
 log watcher can stop at either.
+
+### Two run settings for special cases
+
+`ssh_via_origin = true` under `[infrastructure]` reaches the clients
+through the origin droplet's private network instead of pinning the
+operator's IP outside the tunnel. Set it when the operator shares a public
+IP with the exit under test (an exit at home): the client routes the
+exit's address outside the tunnel too, and the two routes collide
+(`rtnetlink File exists (os error 17)` at `EstablishWgTunnel`).
+
+`persistent_identity = "<name>"` (top level, exactly one client, a v5
+profile) keeps one funded client identity between runs:
+
+- `provision` claims the name in
+  `<identity_backup_dir>/<network>/parked/<name>/parked.json` before any
+  droplet exists, so two runs never use one identity at once. A first run
+  creates and funds the identity as usual; a later run restores the parked
+  state onto its client and skips funding.
+- Teardown parks instead of recovering: `park RUN` stops the worker,
+  archives its state and Safe file into that directory and releases the
+  claim; then `destroy` deletes the droplets without the recovery check.
+  The funds stay in the identity's Safe and channels. `recover` refuses
+  such a run, because it would drain the identity.
+- If provisioning fails before the identity reached a client, `destroy`
+  releases the claim. If it reached a client, `destroy` refuses until
+  `park RUN` has run. If the client is gone without a park (the deletion
+  timer fired), the parked copy is older than the last session: set
+  `in_use_by` in `parked.json` to `null` by hand only after accepting that.
+- The bench does not recover parked funds yet. To drain one, use the node
+  key in the archive (password beside it) as the Safe's owner: close the
+  outgoing channels, then transfer the Safe's wxHOPR, each through the
+  Safe's `execTransaction` sent from the node address.
 
 ## 6. Recover
 

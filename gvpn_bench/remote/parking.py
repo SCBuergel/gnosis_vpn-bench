@@ -105,6 +105,32 @@ def claim(user: UserConfig, network: str, name: str, run_id: str) -> None:
     _write_record(user, network, name, record)
 
 
+def release(user: UserConfig, network: str, name: str, run_id: str) -> bool:
+    """Drop *run_id*'s claim on the identity. True if it held the claim."""
+    record = read_record(user, network, name)
+    if record.get("in_use_by") != run_id:
+        return False
+    record["in_use_by"] = None
+    _write_record(user, network, name, record)
+    return True
+
+
+def begin(user: UserConfig, run: Run, profile: Profile) -> None:
+    """Claim the run's persistent identity before its first droplet exists.
+
+    Every persistent run claims, a first run included, so two runs can never
+    both hold (and later both park over) the same name.
+    """
+    name = run.config.persistent_identity
+    if name is None:
+        return
+    if profile.worker.kind != "v5-user":
+        raise RuntimeError(
+            f"persistent_identity needs a per-user (v5) worker; profile {profile.name} is {profile.worker.kind}"
+        )
+    claim(user, profile.network.name, name, run.config.id)
+
+
 def validate_state_archive(payload: bytes, required: tuple[str, ...]) -> None:
     """Accept only a complete tar.gz of regular files and dirs that holds the key files."""
     raw = gzip.decompress(payload)
@@ -125,12 +151,19 @@ def validate_state_archive(payload: bytes, required: tuple[str, ...]) -> None:
 
 
 def park(user: UserConfig, run: Run, profile: Profile, host: Host, name: str) -> Path:
-    """Stop the worker, archive its state and Safe file, release the claim."""
+    """Stop the worker, archive its state and Safe file, release the claim.
+
+    Refuses unless this run holds the claim, and refuses to replace a parked
+    identity that has a different Safe: that would strand the parked funds.
+    """
     from ..vpn import CtlError
     from .connect import vpn_for
 
     worker = profile.worker
     network = profile.network.name
+    holder = read_record(user, network, name).get("in_use_by")
+    if holder != run.config.id:
+        raise RuntimeError(f"run {run.config.id} does not hold identity {name!r} (held by {holder}); not parking")
     vpn = vpn_for(host, profile)
     for command in ("disconnect", "stop-client"):
         try:
@@ -148,6 +181,12 @@ def park(user: UserConfig, run: Run, profile: Profile, host: Host, name: str) ->
     safe = fetch_files(host, [worker.safe_file(network)]).get(Path(worker.safe_file(network)).name)
     if not safe:
         raise RuntimeError(f"{host.name}: no Safe file to park; this identity was never funded")
+    parked_safe = parked_dir(user, network, name) / SAFE_FILE
+    if parked_safe.is_file() and parked_safe.read_bytes().strip() != safe.strip():
+        raise RuntimeError(
+            f"identity {name!r} is already parked with another Safe ({parked_safe.read_text().strip()}); "
+            "parking this one would strand those funds"
+        )
     directory = _private_dir(parked_dir(user, network, name))
     _write_private(directory / STATE_ARCHIVE, archive)
     _write_private(directory / SAFE_FILE, safe)

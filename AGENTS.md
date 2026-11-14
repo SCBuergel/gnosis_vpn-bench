@@ -46,6 +46,12 @@ Keep it that way.
   without reconciling its receipt and nonce (`finance/wallet.py` Journal).
 - Recovery order: stop workers, then guards, then heartbeat; close channels,
   return funds, verify; only then delete, and only this run's tagged droplets.
+  Exception, by the user's decision of 2026-11-13: a run with
+  `persistent_identity` parks its one funded identity instead (stop the
+  worker, archive its state and Safe file, then delete); its funds stay in
+  its Safe and channels for the next run. `destroy` refuses while that
+  identity is on a client and not parked, and `park` never replaces a
+  parked identity that has another Safe.
 
 ## Style
 

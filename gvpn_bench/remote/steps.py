@@ -71,6 +71,9 @@ def step_preflight(run: Run, profile: Profile) -> None:
 def step_provision(user: UserConfig, run: Run, profile: Profile) -> None:
     if not load_inventory(run):  # only before the first droplet; a resumed provision has passed it
         step_preflight(run, profile)
+        from . import parking
+
+        parking.begin(user, run, profile)  # claim a persistent identity before any droplet exists
     # provision() refuses a run already marked provisioned and resumes one that is not.
     provision(run, profile, api_for(user))
 
@@ -419,6 +422,14 @@ def step_park(user: UserConfig, run: Run, profile: Profile) -> Path:
 def step_destroy(user: UserConfig, run: Run, profile: Profile) -> dict[str, Any]:
     """Delete only this run's tagged droplets, after re-verifying recovery."""
     inventory = load_inventory(run)
+    from . import parking
+
+    name = run.config.persistent_identity
+    if name is not None and inventory and not run.done("park") and (run.done("fund") or parking.restored(run)):
+        # The VM holds the newest state of the identity (tickets, PIX payments).
+        raise RuntimeError(
+            f"identity {name!r} is on this run's client and not parked; run `park {run.config.id}` first"
+        )
     # A parked identity keeps its funds on purpose (remote/parking.py); its state
     # is archived, so deleting the droplets loses nothing.
     if funds_sent(run) and not run.done("park"):
@@ -436,12 +447,30 @@ def step_destroy(user: UserConfig, run: Run, profile: Profile) -> dict[str, Any]
     if remaining & {m.id for m in inventory}:
         raise RuntimeError(f"droplets still present: {sorted(remaining)}")
     deadline.cancel(run)
+    _release_unused_identity(user, run, profile)
     record_path = run.state / "cleanup.json"
     record = json.loads(record_path.read_text()) if record_path.exists() else {}
     record.update({"droplets_deleted": len(inventory), "destroyed_at_utc": utc_now()})
     write_private_json(record_path, record)
     run.mark("destroy", droplets=len(inventory))
     return record
+
+
+def _release_unused_identity(user: UserConfig, run: Run, profile: Profile) -> None:
+    """After the droplets are gone, free a claim that no VM ever used.
+
+    A run that never restored or funded its identity (provision failed early)
+    leaves the parked copy untouched, so the claim can go. A run that did
+    restore or fund keeps it until `park` succeeds; destroy is refused for a
+    funded unparked run anyway (verify_for_destroy above).
+    """
+    from . import parking
+
+    name = run.config.persistent_identity
+    if name is None or run.done("park") or run.done("fund") or parking.restored(run):
+        return
+    if parking.release(user, profile.network.name, name, run.config.id):
+        log.info("released the unused claim on identity %s", name)
 
 
 # -- result.json ------------------------------------------------------------------------
