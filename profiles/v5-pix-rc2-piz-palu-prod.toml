@@ -1,0 +1,19 @@
+description = "Snapshot 2026.11.13 build 153715 (client 1.0.0-rc.2) on piz-palu-prod, per-user worker"
+network = "piz-palu-prod"
+
+[package]
+# install.sh refuses piz-palu-* on snapshot (2026-11-12); the installer step uses experimental, the pinned deb is the snapshot build.
+channel = "experimental"
+version = "2026.11.13+build.153715"
+url = "https://download.gnosisvpn.io/linux/apt/pool/snapshot/g/gnosisvpn/gnosisvpn_2026.11.13+build.153715_amd64.deb"
+sha256 = "d696e176b46ae6cf8b2c4108ae892fc13fb997f3695a8e416161e9114d7e4486"
+
+[worker]
+model = "v5-user"
+user = "gvpnbench"
+
+[host.sysctl]
+"net.core.rmem_default" = 8388608
+"net.core.rmem_max" = 16777216
+"net.core.wmem_default" = 8388608
+"net.core.wmem_max" = 16777216

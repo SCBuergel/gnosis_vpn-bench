@@ -44,8 +44,9 @@ log = logging.getLogger("gnosis_speedtest")
 
 USER_CONFIG = Path("~/.config/gvpn-bench/config.toml")
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
+_IDENTITY_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 
-STEPS = ("plan", "provision", "fund", "connect", "ladder", "sweep", "recover", "destroy")
+STEPS = ("plan", "provision", "fund", "connect", "ladder", "sweep", "recover", "park", "destroy")
 
 
 def utc_now() -> str:
@@ -111,6 +112,11 @@ class InfraSpec:
     origin_size: str = "c-2"
     clients: int = 3
     deadline_hours: float = 4.0
+    # Reach clients through the origin's private network instead of directly.
+    # Needed when the operator shares a public IP with the exit under test:
+    # the ssh-keeper would pin that IP outside the tunnel and collide with the
+    # route the client adds for the exit's own address.
+    ssh_via_origin: bool = False
 
 
 @dataclass(frozen=True)
@@ -133,6 +139,10 @@ class RunConfig:
     ladder: LadderSpec
     client_config: Path | None
     notes: str
+    # Name of a parked client identity (remote/parking.py). Set: the run
+    # restores that identity instead of funding a new one when it is parked,
+    # and parks it again at teardown instead of recovering its funds.
+    persistent_identity: str | None = None
 
     def profile(self, root: Path = CONFIG_ROOT) -> Profile:
         return load_profile(self.profile_name, root)
@@ -170,6 +180,8 @@ def render_run_toml(config: RunConfig) -> str:
     if config.client_config is not None:
         lines.append(f"client_config = {_toml_value(str(config.client_config))}")
     lines.append(f"notes = {_toml_value(config.notes)}")
+    if config.persistent_identity is not None:
+        lines.append(f"persistent_identity = {_toml_value(config.persistent_identity)}")
     lines.append("")
     lines.append("[infrastructure]")
     for key, value in vars(config.infra).items():
@@ -202,6 +214,13 @@ def parse_run_toml(text: str) -> RunConfig:
     if infra.clients < max(ladder.rungs, default=1):
         raise ValueError("infrastructure.clients is smaller than the largest ladder rung")
     client_config = data.get("client_config")
+    persistent = data.get("persistent_identity")
+    if persistent is not None:
+        persistent = str(persistent)
+        if not _IDENTITY_NAME.fullmatch(persistent):
+            raise ValueError(f"invalid persistent_identity {persistent!r} (lowercase letters, digits, dashes)")
+        if infra.clients != 1:
+            raise ValueError("persistent_identity needs exactly one client (infrastructure.clients = 1)")
     return RunConfig(
         id=run_id,
         created_at=str(data["created_at"]),
@@ -211,6 +230,7 @@ def parse_run_toml(text: str) -> RunConfig:
         ladder=ladder,
         client_config=Path(client_config).expanduser() if client_config else None,
         notes=str(data.get("notes", "")),
+        persistent_identity=persistent,
     )
 
 

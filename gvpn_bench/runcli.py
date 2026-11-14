@@ -218,6 +218,10 @@ def cmd_fund(args: argparse.Namespace) -> int:
     if run.done("fund"):
         print("already funded")
         return 0
+    if _restored(run):
+        run.mark("fund", reused_identity=run.config.persistent_identity)
+        print(f"Reuses the parked identity {run.config.persistent_identity!r}; nothing to fund.")
+        return 0
     plan = steps.step_fund_plan(user, run, profile)
     print("Identities backed up. Funding requested by the clients:")
     for node in plan["nodes"]:
@@ -283,6 +287,12 @@ def cmd_recover(args: argparse.Namespace) -> int:
     from .remote import steps
 
     user, run, profile, _target = _open(args)
+    if run.config.persistent_identity is not None:
+        print(
+            f"This run keeps the identity {run.config.persistent_identity!r} funded for later runs; "
+            f"use `park {run.config.id}`, then `destroy`. Recovering would drain it."
+        )
+        return 1
     if not (run.state / "funding.json").exists():
         print("this run was never funded; nothing to recover")
         return 0
@@ -301,6 +311,24 @@ def cmd_recover(args: argparse.Namespace) -> int:
     print(f"Recovered {cleanup['recovered_wxHOPR']} wxHOPR and {cleanup['recovered_xDAI']} xDAI.")
     _payment_check(run, profile)
     print(f"Next: destroy {run.config.id}")
+    return 0
+
+
+def cmd_park(args: argparse.Namespace) -> int:
+    from .remote import steps
+
+    user, run, profile, _target = _open(args)
+    name = run.config.persistent_identity
+    if name is None:
+        print("this run has no persistent_identity; use recover")
+        return 1
+    if run.done("park"):
+        print(f"already parked as {name!r}")
+        return 0
+    print(f"This stops the client and archives its identity as {name!r}; funds and channels stay.")
+    if not confirm("Park it?", args.yes):
+        return 1
+    print(f"Parked in {steps.step_park(user, run, profile)}. Next: destroy {run.config.id}")
     return 0
 
 
@@ -516,14 +544,30 @@ def _link_pair(text: str) -> tuple[str, str]:
     return label, url
 
 
+def _parked(user: Any, profile: Any, name: str) -> bool:
+    from .remote import parking
+
+    return parking.is_parked(user, profile.network.name, name)
+
+
+def _restored(run: Run) -> bool:
+    from .remote import parking
+
+    return parking.restored(run)
+
+
 def _teardown(user: Any, run: Run, profile: Any) -> bool:
-    """Recover funds (if any were sent), then delete the droplets. True on success."""
+    """Recover funds (if any were sent), or park a persistent identity, then delete the droplets."""
     from .finance.recover import recovery_complete
     from .remote import steps
     from .remote.inventory import clients, load_inventory
 
     try:
-        if steps.funds_sent(run) and not run.done("recover"):
+        persistent = run.config.persistent_identity
+        if persistent is not None and load_inventory(run) and not run.done("park") and run.done("fund"):
+            print(f"Parking the identity as {persistent!r}: stopping the client and archiving its state…")
+            print(f"Parked in {steps.step_park(user, run, profile)}; its funds and channels stay.")
+        elif steps.funds_sent(run) and not run.done("recover"):
             if not recovery_complete(run, profile, [m.name for m in clients(run)]):
                 print("Recovery: stopping clients and starting channel closure…")
                 steps.step_recover_initiate(user, run, profile)
@@ -562,17 +606,30 @@ def cmd_execute(args: argparse.Namespace) -> int:
             print(f"pre-flight: {note}")
         print(prov.describe_plan(run, profile))
     print(f"Targets: {', '.join(f'{t.label} ({t.exit_address})' for t in targets)}")
-    print("Funding: each client's recommended wxHOPR and xDAI from the funding Safe.")
+    persistent = run.config.persistent_identity
+    reusing = persistent is not None and _parked(user, profile, persistent)
+    if reusing:
+        print(f"Funding: none; reuses the parked identity {persistent!r} with its Safe and channels.")
+    else:
+        print("Funding: each client's recommended wxHOPR and xDAI from the funding Safe.")
     if args.keep:
         print(f"Teardown: KEPT; the deletion timer still deletes after {run.config.infra.deadline_hours} h.")
+    elif persistent is not None:
+        print(f"Teardown: park the identity as {persistent!r} (funds stay), then delete every droplet.")
     else:
         print("Teardown: recover all funds, then delete every droplet (also after errors or Ctrl-C).")
     if not confirm("Run all of this?", args.yes):
         return 1
+    if reusing and not run.done("provision"):
+        from .remote import parking
+
+        parking.claim(user, profile.network.name, persistent, run.config.id)  # before any droplet exists
     failure: BaseException | None = None
     try:
         if not run.done("provision"):
             steps.step_provision(user, run, profile)
+        if not run.done("fund") and _restored(run):
+            run.mark("fund", reused_identity=persistent)
         if not run.done("fund"):
             plan = steps.step_fund_plan(user, run, profile)
             for node in plan["nodes"]:
@@ -748,6 +805,7 @@ def add_run_commands(sub: argparse._SubParsersAction) -> None:
         ("ladder", cmd_ladder, "run the 1→2→3 concurrent ladder; writes result.json and report.html"),
         ("sweep", cmd_sweep, "check every discovered exit once; writes result.json and report.html"),
         ("recover", cmd_recover, "stop clients, close channels, return funds (moves funds)"),
+        ("park", cmd_park, "persistent_identity runs: stop the client and archive its funded identity"),
         ("destroy", cmd_destroy, "delete this run's droplets after re-verifying recovery"),
     ]
     for name, func, help_text in remote_steps:

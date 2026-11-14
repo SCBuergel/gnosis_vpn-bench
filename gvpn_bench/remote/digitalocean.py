@@ -125,8 +125,17 @@ class Api:
         return True
 
 
-def public_ipv4(droplet: dict[str, Any]) -> str | None:
+def _ipv4_of_type(droplet: dict[str, Any], kind: str) -> str | None:
     for network in droplet.get("networks", {}).get("v4", []):
-        if network.get("type") == "public":
+        if network.get("type") == kind:
             return network["ip_address"]
     return None
+
+
+def public_ipv4(droplet: dict[str, Any]) -> str | None:
+    return _ipv4_of_type(droplet, "public")
+
+
+def private_ipv4(droplet: dict[str, Any]) -> str | None:
+    """The droplet's VPC address (every droplet gets one in its region's default VPC)."""
+    return _ipv4_of_type(droplet, "private")

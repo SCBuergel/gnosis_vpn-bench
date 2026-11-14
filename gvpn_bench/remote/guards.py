@@ -34,14 +34,22 @@ REPO_DIR = Path(__file__).resolve().parent.parent.parent
 
 
 def operator_route(host: Host) -> tuple[str, str, str]:
-    """(operator IP as the VM sees it, WAN gateway, WAN device)."""
+    """(operator IP as the VM sees it, gateway or ``direct``, device).
+
+    The route is the one the kernel uses for the operator right now, before
+    the VPN replaces routes: the WAN gateway for an operator on the internet,
+    or a directly connected interface (``direct``) for an operator that
+    reaches the VM over the private network (``ssh_via_origin``).
+    """
     seen = host.run(["sh", "-c", 'echo "$SSH_CONNECTION"'], timeout_s=20)
     operator_ip = seen.stdout.split()[0] if seen.ok and seen.stdout.split() else None
-    routes = host.run(["ip", "-j", "-4", "route", "show", "default"], timeout_s=20)
-    if not operator_ip or not routes.ok:
-        raise RuntimeError(f"{host.name}: cannot determine operator IP or default route")
-    default = json.loads(routes.stdout)[0]
-    return operator_ip, default["gateway"], default["dev"]
+    if not operator_ip:
+        raise RuntimeError(f"{host.name}: cannot determine operator IP")
+    routes = host.run(["ip", "-j", "-4", "route", "get", operator_ip], timeout_s=20)
+    if not routes.ok:
+        raise RuntimeError(f"{host.name}: cannot determine the route to the operator")
+    route = json.loads(routes.stdout)[0]
+    return operator_ip, route.get("gateway", "direct"), route["dev"]
 
 
 def start_guards(host: Host, profile: Profile) -> None:

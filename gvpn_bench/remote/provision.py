@@ -37,7 +37,7 @@ from ..vpn import CtlError
 from . import deadline
 from .assets import asset, asset_bytes
 from .connect import vpn_for
-from .digitalocean import Api, public_ipv4, run_tag
+from .digitalocean import Api, private_ipv4, public_ipv4, run_tag
 from .inventory import Machine, host_for, load_inventory, save_inventory, ssh_key_file
 
 log = logging.getLogger("gnosis_speedtest")
@@ -163,6 +163,7 @@ def wait_for_addresses(run: Run, api: Api, machines: list[Machine], timeout_s: f
             ip = public_ipv4(droplet) if droplet else None
             if droplet and droplet["status"] == "active" and ip:
                 machine.ip = ip
+                machine.private_ip = private_ipv4(droplet)
                 save_inventory(run, machines)
                 break
             if time.monotonic() > deadline_at:
@@ -241,6 +242,16 @@ def prepare_client(run: Run, profile: Profile, host: Host) -> None:
             raise RuntimeError(f"{host.name}: restart after config upload failed")
         # The restart stops the worker that install-client.sh started; start it again.
         start_worker(host, profile)
+    name = run.config.persistent_identity
+    if name is not None:
+        from ..runs import load_user_config
+        from . import parking
+
+        user = load_user_config()
+        if parking.is_parked(user, profile.network.name, name):
+            # Replaces the fresh, unfunded identity the first start created.
+            parking.restore(user, run, profile, host, name)
+            start_worker(host, profile)
 
 
 def start_worker(host: Host, profile: Profile, attempts: int = 30, pause_s: float = 2.0) -> None:

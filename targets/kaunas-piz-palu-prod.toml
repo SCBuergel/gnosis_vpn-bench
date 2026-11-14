@@ -1,0 +1,8 @@
+label = "GVPN-LT-1"
+exit_address = "0x17f81211b62da03c5008865121425d67a30d1a17"
+network = "piz-palu-prod"
+profile = "v5-pix-rc2-piz-palu-prod"
+location = "Kaunas"
+notes = """
+Dappnode exit, registered as gvpn:exit on piz-palu-prod on 2026-11-14
+(meta name "GVPN-LT-1", flag LT). Discovered from the registry."""

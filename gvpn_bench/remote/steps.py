@@ -402,10 +402,26 @@ def step_recover_finalize(user: UserConfig, run: Run, profile: Profile) -> dict[
     return cleanup
 
 
+def step_park(user: UserConfig, run: Run, profile: Profile) -> Path:
+    """Park the run's one client identity (persistent_identity) instead of recovering it."""
+    from . import parking
+
+    name = run.config.persistent_identity
+    if name is None:
+        raise RuntimeError("this run has no persistent_identity to park")
+    (entry,) = clients(run)
+    directory = parking.park(user, run, profile, host_for(run, entry), name)
+    guards.stop_guards(host_for(run, entry))
+    guards.stop_heartbeat(run)
+    return directory
+
+
 def step_destroy(user: UserConfig, run: Run, profile: Profile) -> dict[str, Any]:
     """Delete only this run's tagged droplets, after re-verifying recovery."""
     inventory = load_inventory(run)
-    if funds_sent(run):
+    # A parked identity keeps its funds on purpose (remote/parking.py); its state
+    # is archived, so deleting the droplets loses nothing.
+    if funds_sent(run) and not run.done("park"):
         from ..finance.recover import verify_for_destroy
         from ..finance.wallet import connect_chain
 
