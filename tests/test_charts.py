@@ -10,12 +10,11 @@ from sample_result import sample_result
 
 from gvpn_bench.results.charts import (
     FILE_THEME,
-    HEAT_DARK,
-    HEAT_LIGHT,
-    INK_DARK,
-    INK_LIGHT,
+    NOT_MEASURED,
+    OVERVIEW_HEAT,
     PngChart,
     _heat_top,
+    key_ink,
     nice_scale,
     overview_chart,
     rasterize,
@@ -49,7 +48,7 @@ def test_overview_scale_includes_error_bar_maximum():
         result = sample_result()
         result["concurrent"]["rungs"][0]["total_mbps"] = value
         recordings.append(Recording(str(index), result))
-    root = ET.fromstring(overview_chart(Collection("t", recordings).series(), FILE_THEME))
+    root = ET.fromstring(overview_chart(Collection("t", recordings).series()))
     # One client alone at 30 and at 55.173 Mbit/s: the column is their mean, and the scale covers it.
     key = [node.text for node in root.findall("s:text[@class='key']", NS)]
     assert key[:9] == ["Mbit/s: 0", ">0", "6", "12", "18", "24", "30", "36", "≥42"]
@@ -117,7 +116,7 @@ def test_overview_of_eleven_series_fits_one_phone_screen_without_a_legend():
         result = sample_result()
         result["provenance"]["target"].update(exit_address=f"0x{index + 1:040x}", label=f"Exit {index + 1}")
         recordings.append(Recording(str(index), result))
-    root = ET.fromstring(overview_chart(Collection("t", recordings).series(), FILE_THEME))
+    root = ET.fromstring(overview_chart(Collection("t", recordings).series()))
     _, _, width, height = map(float, root.attrib["viewBox"].split())
     # About one CSS pixel per unit on a phone: the whole chart is one screen tall.
     assert width == 340 and height <= 660
@@ -125,17 +124,16 @@ def test_overview_of_eleven_series_fits_one_phone_screen_without_a_legend():
     assert {title.text for title in titles} == {f"Exit {index + 1}" for index in range(11)}
     assert len({title.attrib["x"] for title in titles}) == 3  # three panel columns
     assert not root.findall("s:g[@class='legend-entry']", NS)
-    # Every panel's labels are a clip shape through which its cells show in contrasting ink.
-    clips = root.findall("s:clipPath", NS)
-    inked = root.findall("s:g[@class='ink']", NS)
-    assert len(clips) == len(inked) == 11
-    for clip, group in zip(clips, inked, strict=True):
-        assert group.attrib["clip-path"] == f"url(#{clip.attrib['id']})"
-        assert clip.findall("s:text", NS) and "fill" not in clip.find("s:text", NS).attrib
+    # White ground; every label on the data is solid black, regular weight and small.
+    assert root.find("s:rect[@class='ground']", NS).attrib["fill"] == "#ffffff"
+    assert not root.findall(".//s:clipPath", NS)
     assert len(root.findall(".//s:text[@class='value']", NS)) == 11  # each panel names its best rung's total
     for text in root.iter("{http://www.w3.org/2000/svg}text"):
         size = float(text.attrib.get("font-size", 0))
-        assert size >= 9.5
+        assert 8 <= size <= 13
+        assert "font-weight" not in text.attrib and "fill-opacity" not in text.attrib
+        if text.attrib["class"] != "key":
+            assert text.attrib["fill"] == "#000000"
         if text.attrib.get("text-anchor") == "start" and "x" in text.attrib:
             assert float(text.attrib["x"]) <= width
 
@@ -164,9 +162,7 @@ def heat_cells(root):
 
 def test_each_client_is_a_column_of_time_cells_with_a_gap_between_rungs():
     root = ET.fromstring(
-        overview_chart(
-            Collection("t", [Recording("a", two_client_result(10.0, [30.0, None, 0.0]))]).series(), FILE_THEME
-        )
+        overview_chart(Collection("t", [Recording("a", two_client_result(10.0, [30.0, None, 0.0]))]).series())
     )
     one, two = root.findall("s:rect[@class='rung']", NS)
     pitch = float(one.attrib["width"])
@@ -175,49 +171,59 @@ def test_each_client_is_a_column_of_time_cells_with_a_gap_between_rungs():
     assert float(two.attrib["x"]) - float(one.attrib["x"]) == pytest.approx(2 * pitch, abs=0.02)
     in_two = [cell for cell in heat_cells(root) if cell[1] >= float(two.attrib["x"]) - 0.01]
     sampled = sorted(cell for cell in in_two if cell[1] < float(two.attrib["x"]) + pitch / 2)
-    # The sampled client: a fast second, an unsampled second (no cell), then 0 Mbit/s at 50 s in the zero colour.
-    assert [level for level, _, _ in sorted(sampled, key=lambda cell: cell[2])] == [8, 0]
-    # The client without samples shows its rung rate in one run down the whole column.
+    # The sampled client: a fast second, an unsampled second (no cell), then 0 Mbit/s at 50 s in the
+    # zero colour. Time runs upwards, so the later cell is the higher one (smaller y).
+    assert [level for level, _, _ in sorted(sampled, key=lambda cell: cell[2])] == [0, 8]
+    # The client without samples shows its rung rate in one run along the whole column.
     assert len(in_two) - len(sampled) == 1
     assert {text.text for text in root.findall(".//s:text[@class='value']", NS)} == {"Σ 42.5", "Σ 40.0"}
-    # The cells are defined once and drawn twice: in colour, and in ink inside the letters.
     for path in root.findall(".//s:path[@class='heat']", NS):
-        uses = [
-            use for use in root.iter("{http://www.w3.org/2000/svg}use") if use.attrib["href"] == f"#{path.attrib['id']}"
-        ]
-        level = int(path.attrib["data-level"])
-        assert [use.attrib["fill"] for use in uses] == [FILE_THEME.heat[level], FILE_THEME.ink[level]]
+        assert path.attrib["fill"] == OVERVIEW_HEAT[int(path.attrib["data-level"])]
 
 
-@pytest.mark.parametrize(("colours", "inks"), [(HEAT_LIGHT, INK_LIGHT), (HEAT_DARK, INK_DARK)])
-def test_every_ink_is_a_legible_shade_of_its_colour_not_black_or_white(colours, inks):
-    def luminance(colour):
-        channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+def test_first_rung_label_is_centred_on_its_own_column():
+    result = sample_result()
+    template = result["concurrent"]["rungs"][0]
+    result["concurrent"]["rungs"] = [{**template, "rung": clients} for clients in range(1, 11)]
+    recordings = []
+    for index in range(3):
+        copy = {**result, "provenance": {**result["provenance"], "target": dict(result["provenance"]["target"])}}
+        copy["provenance"]["target"].update(exit_address=f"0x{index + 1:040x}", label=f"Exit {index + 1}")
+        recordings.append(Recording(str(index), copy))
+    root = ET.fromstring(overview_chart(Collection("t", recordings).series()))
+    firsts = [r for r in root.findall("s:rect", NS) if r.attrib.get("data-clients") == "1"]
+    seconds = [r for r in root.findall("s:rect", NS) if r.attrib.get("data-clients") == "2"]
+    ones = [t for t in root.findall("s:text[@class='clients']", NS) if t.text == "1"]
+    assert len(firsts) == len(seconds) == len(ones) == 3
+    for block, neighbour, label in zip(firsts, seconds, ones, strict=True):
+        centre = float(block.attrib["x"]) + float(block.attrib["width"]) / 2
+        assert float(label.attrib["x"]) == pytest.approx(centre, abs=0.06)
+        # The digit's ink (about a quarter em either side of its centre) ends before rung 2 begins.
+        reach = float(label.attrib["font-size"]) * 0.25
+        assert centre - reach >= 0 and centre + reach < float(neighbour.attrib["x"])
 
-    for colour, ink in zip(colours, inks, strict=True):
-        low, high = sorted((luminance(colour), luminance(ink)))
-        # Enough lightness difference to read large bold text, little enough that the cell's colour survives.
-        assert 1.7 <= (high + 0.05) / (low + 0.05) <= 5.5, (colour, ink)
-        assert ink not in ("#000000", "#ffffff")
+
+def test_key_labels_are_black_or_white_by_block():
+    assert key_ink(OVERVIEW_HEAT[1]) == "#000000"  # palest class
+    assert key_ink(OVERVIEW_HEAT[8]) == "#ffffff"  # navy
+    assert key_ink(OVERVIEW_HEAT[NOT_MEASURED]) == "#000000"
 
 
 def test_unmeasured_rung_and_missing_sample_have_their_own_colours():
-    svg = overview_chart(Collection("t", [Recording("a", sample_result())]).series(), FILE_THEME)
+    svg = overview_chart(Collection("t", [Recording("a", sample_result())]).series())
     root = ET.fromstring(svg)
     (unmeasured,) = root.findall("s:rect[@class='unmeasured']", NS)
     (measured,) = root.findall("s:rect[@class='rung']", NS)
-    zero, lowest = FILE_THEME.heat[0], FILE_THEME.heat[1]
+    zero, lowest = OVERVIEW_HEAT[0], OVERVIEW_HEAT[1]
+    # A rung nobody measured stays white like the ground; a missing sample is grey.
+    assert unmeasured.attrib["fill"] == "#ffffff"
     assert len({unmeasured.attrib["fill"], measured.attrib["fill"], zero, lowest}) == 4
     assert "×" not in svg
 
 
 def test_client_without_data_has_an_empty_column_not_zero():
     root = ET.fromstring(
-        overview_chart(
-            Collection("t", [Recording("a", two_client_result(None, [30.0, 30.0, 30.0]))]).series(), FILE_THEME
-        )
+        overview_chart(Collection("t", [Recording("a", two_client_result(None, [30.0, 30.0, 30.0]))]).series())
     )
     two = root.findall("s:rect[@class='rung']", NS)[1]
     assert "per client 30.0, n/a" in two.find("s:title", NS).text

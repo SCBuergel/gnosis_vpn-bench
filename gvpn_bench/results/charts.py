@@ -15,7 +15,6 @@ import math
 import statistics
 import subprocess
 import textwrap
-import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from html import escape
@@ -61,10 +60,6 @@ class Theme:
     grid: str
     strong: str
     warn: str
-    # Overview colours: 0 Mbit/s, eight classes from slow to fast, no sample, rung not measured.
-    heat: tuple[str, ...]
-    ink: tuple[str, ...]  # per ``heat`` colour, the see-through ink for text over data
-    key: tuple[str, ...]  # per ``heat`` colour, the strong ink for the key's labels
 
 
 HTML_THEME = Theme(
@@ -74,41 +69,30 @@ HTML_THEME = Theme(
     grid="var(--grid)",
     strong="var(--fg)",
     warn="var(--warn)",
-    heat=tuple(f"var(--h{level})" for level in range(11)),
-    ink=tuple(f"var(--i{level})" for level in range(11)),
-    key=tuple(f"var(--k{level})" for level in range(11)),
 )
-# Slow to fast runs yellow, green, blue, navy (dark theme: the reverse, so slow stays near the page colour).
-# A stall at 0 Mbit/s is a muted terracotta; "no sample" and "not measured" are two neutrals far from the lowest class.
+# The overview chart has one fixed look in every theme: white ground, black text
+# (the user asked for that on 2026-11-26). Slow to fast runs yellow, green, blue,
+# navy. A stall at 0 Mbit/s is a muted terracotta, "no sample" is a grey, and a
+# rung nobody measured stays white like the ground.
 _RAMP = ("#edf8b1", "#c7e9b4", "#7fcdbb", "#41b6c4", "#1d91c0", "#225ea8", "#253494", "#081d58")
-HEAT_LIGHT = ("#d08c7e", *_RAMP, "#8b93a1", "#ead9c3")
-HEAT_DARK = ("#b3695c", *reversed(_RAMP), "#5b6473", "#3d3327")
+OVERVIEW_HEAT = ("#d08c7e", *_RAMP, "#8b93a1", "#ffffff")
 NO_SAMPLE, NOT_MEASURED = 9, 10
+OVERVIEW_GROUND = "#ffffff"
+OVERVIEW_TEXT = "#000000"
+OVERVIEW_WARN = "#9a3412"
 
 
-def _luminance(rgb: tuple[int, ...]) -> float:
-    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in rgb)]
+def _luminance(colour: str) -> float:
+    channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 
 
-def contrast_ink(colour: str, dark: float = 0.42, light: float = 0.5) -> str:
-    """``colour`` shaded or tinted about half way, whichever contrasts more: still that colour, but legible on it."""
-    rgb = (int(colour[1:3], 16), int(colour[3:5], 16), int(colour[5:7], 16))
-    best = ("", 0.0)
-    for target, share in (((8, 12, 28), dark), ((255, 255, 255), light)):
-        mixed = tuple(round(c * (1 - share) + t * share) for c, t in zip(rgb, target, strict=True))
-        low, high = sorted((_luminance(rgb), _luminance(mixed)))
-        ratio = (high + 0.05) / (low + 0.05)
-        if ratio > best[1]:
-            best = ("#{:02x}{:02x}{:02x}".format(*mixed), ratio)
-    return best[0]
+def key_ink(colour: str) -> str:
+    """Black or white, whichever reads better on a block of the key."""
+    return "#000000" if _luminance(colour) > 0.18 else "#ffffff"
 
 
-INK_LIGHT = tuple(contrast_ink(colour) for colour in HEAT_LIGHT)
-INK_DARK = tuple(contrast_ink(colour) for colour in HEAT_DARK)
-# The key's labels lie on flat colour and hide no data, so they get a strong ink.
-KEY_LIGHT = tuple(contrast_ink(colour, 0.8, 0.86) for colour in HEAT_LIGHT)
-KEY_DARK = tuple(contrast_ink(colour, 0.8, 0.86) for colour in HEAT_DARK)
 FILE_THEME = Theme(
     panel="#ffffff",
     surface="#ffffff",
@@ -116,9 +100,6 @@ FILE_THEME = Theme(
     grid="#e5e7eb",
     strong="#111827",
     warn="#9a3412",
-    heat=HEAT_LIGHT,
-    ink=INK_LIGHT,
-    key=KEY_LIGHT,
 )
 
 
@@ -227,6 +208,7 @@ def _legend(
 
 
 OVERVIEW_WIDTH = 340  # viewBox units: about one CSS pixel each on a phone
+CLIENTS_SIZE = 8  # client counts: small enough that "1" fits over the one-column first rung
 OVERVIEW_PLOT_HEIGHT = {1: 330, 2: 230, 3: 150, 4: 118}  # by number of panel columns
 TITLE_SIZE, SMALL_SIZE, VALUE_SIZE = 11, 9.5, 10
 
@@ -304,27 +286,29 @@ def _heat_top(value: float) -> float:
     return next(m * magnitude for m in (1.6, 2.4, 3.2, 4, 4.8, 6.4, 8, 12, 16) if m * magnitude >= value)
 
 
-def overview_chart(series: list[Series], theme: Theme) -> str:
+def overview_chart(series: list[Series]) -> str:
     """Download speed of every client over time: a grid of heat maps, one per series.
 
     The panels share axes and colour scale and fill the image, so up to
     twelve series fit one phone screen (the user asked for that on
     2026-11-25). In a panel, a rung with n clients is a block of n columns,
     fastest client first, with one empty column between rungs. Time runs
-    down a column; each cell's colour is that client's mean Mbit/s in that
-    interval. A cell without a sample and a rung nobody measured each have
-    their own colour; neither is the colour of 0 Mbit/s.
+    up a column, from the start at the bottom; each cell's colour is that
+    client's mean Mbit/s in that interval. A cell without a sample is grey
+    and a rung nobody measured stays white; neither is the colour of
+    0 Mbit/s.
 
-    Every label lies on the data and hides none of it: inside the letters
-    the same cells are drawn again, each colour shaded or tinted about half
-    way. So the cells keep their colour through the letters, and the letters
-    stand out by lightness alone, which is why they are large and bold.
+    The look is the same in every theme: a white ground and small, regular,
+    solid black labels on the data (the user asked for that on 2026-11-26,
+    after see-through labels proved hard to read).
     """
     width = OVERVIEW_WIDTH
     cols = _columns(len(series))
     plot_height = OVERVIEW_PLOT_HEIGHT[cols]
     gap = 2.0  # between panels; inside a panel the only gaps are the empty columns between rungs
-    panel_width = (width - gap * (cols - 1)) / cols
+    # A margin of one gap on both sides, so the label of the narrow first rung
+    # can sit centred on its column without leaving the image.
+    panel_width = (width - gap * (cols + 1)) / cols
     points = [s.points() for s in series]
     all_points = [p for pts in points for p in pts]
     rungs = {p.clients for p in all_points} | {r for s in series for r, _ in s.missing_rungs()} or {1}
@@ -358,18 +342,16 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
     note_chars = max(6, int((panel_width - 6) / ((SMALL_SIZE + 0.5) * 0.66)))
     shown = [s.label if cols == 1 else s.label.partition(" · ")[0] for s in series]
     longest = max((len(word) for name in shown for word in name.split()), default=1)
-    name_size = round(min(20.0, max(12.0, (panel_width - 6) / (longest * 0.72))), 1)
-    name_chars = max(6, longest if name_size > 12 else 0, int((panel_width - 6) / (name_size * 0.72)))
+    name_size = round(min(13.0, max(10.0, (panel_width - 6) / (longest * 0.66))), 1)
+    name_chars = max(6, longest if name_size > 10 else 0, int((panel_width - 6) / (name_size * 0.66)))
 
     def clip(text: str, chars: int) -> str:
         return text if len(text) <= chars else text[: chars - 1] + "…"
 
     body: list[str] = []
-    # Element ids must stay unique when a page holds several of these charts.
-    uid = f"o{zlib.crc32('|'.join(s.label for s in series).encode()):08x}"
 
     # The key is two full rows of colour: 0 Mbit/s and the eight classes by their
-    # lower bound, then the "no data" colours. Each label wears its block's ink.
+    # lower bound, then the "no data" colours. A label is black, or white on a dark block.
     bounds = [">0", *[tick(top_value * step / HEAT_STEPS) for step in range(1, HEAT_STEPS - 1)]]
     bounds.append(f"≥{tick(top_value * (HEAT_STEPS - 1) / HEAT_STEPS)}")
     speeds: list[tuple[float, int, str]] = [(2, 0, "Mbit/s: 0")]
@@ -383,18 +365,19 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
         x = 0.0
         y = line * (key_row + gap)
         for weight, level, text in blocks:
+            outline = f' stroke="{OVERVIEW_HEAT[NO_SAMPLE]}" stroke-width="0.5"' if level == NOT_MEASURED else ""
             body.append(
                 f'<rect class="scale" x="{x:.2f}" y="{y}" width="{weight * scale:.2f}" height="{key_row}" '
-                f'fill="{theme.heat[level]}"/>'
+                f'fill="{OVERVIEW_HEAT[level]}"{outline}/>'
             )
             if text == "not in every run":
                 body.append(
-                    f'<path d="M{x + 2:.1f},{y + key_row - 1.5} h{weight * scale - 4:.1f}" stroke="{theme.warn}" '
+                    f'<path d="M{x + 2:.1f},{y + key_row - 1.5} h{weight * scale - 4:.1f}" stroke="{OVERVIEW_WARN}" '
                     f'stroke-width="2" stroke-dasharray="2 1.5"/>'
                 )
             body.append(
                 f'<text class="key" x="{x + weight * scale / 2:.1f}" y="{y + 11}" text-anchor="middle" '
-                f'font-size="{SMALL_SIZE}" font-weight="600" fill="{theme.key[level]}">{escape(text)}</text>'
+                f'font-size="{SMALL_SIZE}" fill="{key_ink(OVERVIEW_HEAT[level])}">{escape(text)}</text>'
             )
             x += weight * scale
     top = 2 * (key_row + gap)
@@ -405,19 +388,14 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
 
     for index, s in enumerate(series):
         row, col = divmod(index, cols)
-        x0 = col * (panel_width + gap)
+        x0 = gap + col * (panel_width + gap)
         plot_top = top + row * row_height
         base = plot_top + plot_height
 
         def centre(clients: int, x0: float = x0) -> float:
             return x0 + starts[clients] + clients * pitch / 2
 
-        # Every label lies on the data and hides none of it: inside the letters the
-        # same cells are drawn again in each colour's contrasting ink (``inked``).
-        inked: list[str] = [
-            f'<rect x="{x0:.2f}" y="{plot_top:.1f}" width="{panel_width:.2f}" height="{plot_height}" '
-            f'fill="{theme.strong}" fill-opacity="0.3"/>'
-        ]
+        # Labels are drawn after the panel's cells, on top of them.
         texts: list[str] = []
 
         def write(
@@ -425,7 +403,7 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
         ) -> None:
             texts.append(
                 f'<text class="{css}" x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}" font-size="{size}" '
-                f'font-weight="700">{escape(text)}</text>'
+                f'fill="{OVERVIEW_TEXT}">{escape(text)}</text>'
             )
 
         def block(
@@ -435,7 +413,6 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
             tip: str = "",
             x0: float = x0,
             plot_top: float = plot_top,
-            inked: list[str] = inked,
         ) -> None:
             shape = (
                 f'x="{x0 + starts[clients]:.2f}" y="{plot_top:.1f}" width="{clients * pitch:.2f}" '
@@ -443,20 +420,15 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
             )
             title = f"<title>{escape(tip)}</title>" if tip else ""
             body.append(
-                f'<rect class="{css}" data-clients="{clients}" {shape} fill="{theme.heat[level]}">{title}</rect>'
+                f'<rect class="{css}" data-clients="{clients}" {shape} fill="{OVERVIEW_HEAT[level]}">{title}</rect>'
             )
-            inked.append(f'<rect {shape} fill="{theme.ink[level]}"/>')
 
         pts = points[index]
         if not pts:
             middle = x0 + panel_width / 2
             body.append(
                 f'<rect class="empty" x="{x0:.2f}" y="{plot_top:.1f}" width="{panel_width:.2f}" '
-                f'height="{plot_height}" fill="{theme.heat[NOT_MEASURED]}"/>'
-            )
-            inked.append(
-                f'<rect x="{x0:.2f}" y="{plot_top:.1f}" width="{panel_width:.2f}" height="{plot_height}" '
-                f'fill="{theme.ink[NOT_MEASURED]}"/>'
+                f'height="{plot_height}" fill="{OVERVIEW_HEAT[NOT_MEASURED]}"/>'
             )
             write(middle, plot_top + plot_height / 2 - 4, "missing data,", SMALL_SIZE, "empty", anchor="middle")
             write(middle, plot_top + plot_height / 2 + 8, "not 0 Mbit/s", SMALL_SIZE, "empty", anchor="middle")
@@ -477,7 +449,7 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
             if p.missing:
                 partial.append(
                     f'<path class="partial" d="M{left:.1f},{base - 1:.1f} h{p.clients * pitch:.1f}" '
-                    f'stroke="{theme.warn}" stroke-width="2" stroke-dasharray="2 1.5"/>'
+                    f'stroke="{OVERVIEW_WARN}" stroke-width="2" stroke-dasharray="2 1.5"/>'
                 )
             for place, (_, column) in enumerate(group):
                 x = left + place * pitch
@@ -491,27 +463,23 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
                     end = start + 1
                     while end < rows and column[end] is not None and heat(column[end]) == level:
                         end += 1
-                    # Runs of one colour down a column are a single rectangle.
+                    # Runs of one colour along a column are a single rectangle; time 0 is at the bottom.
                     fills[level].append(
-                        f"M{x:.2f},{plot_top + start * row_px:.2f}h{pitch:.2f}"
-                        f"v{(end - start) * row_px:.2f}h-{pitch:.2f}z"
+                        f"M{x:.2f},{base - end * row_px:.2f}h{pitch:.2f}v{(end - start) * row_px:.2f}h-{pitch:.2f}z"
                     )
                     start = end
             labels.append((centre(p.clients), f"Σ {p.mean:.1f}", p is peak))
         for level, paths in enumerate(fills):
             if paths:
-                # Defined once, drawn twice: in its colour, and in its ink inside the letters.
-                cells = f"{uid}-{index}-{level}"
                 body.append(
-                    f'<defs><path id="{cells}" class="heat" data-level="{level}" shape-rendering="crispEdges" '
-                    f'd="{"".join(paths)}"/></defs><use href="#{cells}" fill="{theme.heat[level]}"/>'
+                    f'<path class="heat" data-level="{level}" shape-rendering="crispEdges" '
+                    f'fill="{OVERVIEW_HEAT[level]}" d="{"".join(paths)}"/>'
                 )
-                inked.append(f'<use href="#{cells}" fill="{theme.ink[level]}"/>')
         for clients in s.unmeasured():
             block("unmeasured", clients, NOT_MEASURED)
         body.extend(partial)
 
-        # The ink is see-through, so the name can be large: up to two lines, then the best total.
+        # The name on up to two lines, then the best total.
         note = s.label.partition(" · ")[2] if cols > 1 else ""
         lines = textwrap.wrap(shown[index], width=name_chars, break_on_hyphens=False, break_long_words=False) or [""]
         if len(lines) > 2:
@@ -523,46 +491,43 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
         if cols > 1:
             line_y += 1
             if peak is not None:
-                write(x0 + 3, line_y, f"Σ {peak.mean:.1f} at {peak.clients}", 13, "value")
-                line_y += 12
+                write(x0 + 3, line_y, f"Σ {peak.mean:.1f} at {peak.clients}", 11, "value")
+                line_y += 10
             if note:
-                write(x0 + 3, line_y, clip(note, note_chars), SMALL_SIZE + 0.5, "panel-note")
+                write(x0 + 3, line_y, clip(note, note_chars), SMALL_SIZE, "panel-note")
         else:
             # A single panel has room for every rung's total that fits, above the client counts.
             placed: list[tuple[float, float]] = []
             for x, text, is_peak in sorted(labels, key=lambda item: not item[2]):
-                half = len(text) * 12 * 0.33
+                half = len(text) * 10 * 0.33
                 x = min(max(x, x0 + half + 1), x0 + panel_width - half - 1)
                 if not is_peak and any(abs(x - other) < half + reach + 3 for other, reach in placed):
                     continue
                 placed.append((x, half))
-                write(x, base - 18, text, 12, "value", anchor="middle")
-        # Client counts along the bottom edge of their blocks; the narrow first blocks keep only those that fit.
+                write(x, base - 14, text, 10, "value", anchor="middle")
+        # Client counts along the bottom edge, each centred on its own block and never
+        # moved onto a neighbour; where the blocks are narrow, only those that fit are kept.
         last_label = -math.inf
         for clients in xs:
-            half = len(str(clients)) * 11 * 0.33 + 1
-            middle = min(max(centre(clients), x0 + half), x0 + panel_width - half)
+            half = len(str(clients)) * CLIENTS_SIZE * 0.32
+            middle = centre(clients)
             if middle - last_label < 2 * half + 1.5:
                 continue
             last_label = middle
-            write(middle, base - 4, str(clients), 11, "clients", anchor="middle")
+            write(middle, base - 3, str(clients), CLIENTS_SIZE, "clients", anchor="middle")
         # Seconds since the start, on the right edge of the last panel of each row.
         if col == cols - 1 or index == len(series) - 1:
             for t in time_ticks:
-                y = plot_top + t / deadline * plot_height + 3.5
-                write(x0 + panel_width - 2, y, f"{t} s", 11, "time", anchor="end")
-        body.append(
-            f'<clipPath id="{uid}-{index}-text">{"".join(texts)}</clipPath>'
-            f'<g class="ink" clip-path="url(#{uid}-{index}-text)">{"".join(inked)}</g>'
-        )
+                y = base - t / deadline * plot_height + 3
+                write(x0 + panel_width - 2, y, f"{t} s", 9, "time", anchor="end")
+        body.extend(texts)
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" class="overview" viewBox="0 0 {width} {height}" '
         f'width="{2 * width}" height="{2 * height}" role="img" '
         f'aria-label="Mbit/s of each client over time, by number of concurrent clients" '
         f'font-family="DejaVu Sans, sans-serif">'
     ]
-    if theme.panel:
-        parts.append(f'<rect width="{width}" height="{height}" rx="4" fill="{theme.panel}"/>')
+    parts.append(f'<rect class="ground" width="{width}" height="{height}" fill="{OVERVIEW_GROUND}"/>')
     return "".join([*parts, *body, "</svg>"])
 
 

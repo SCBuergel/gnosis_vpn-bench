@@ -10,31 +10,21 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
-from .charts import HEAT_DARK, HEAT_LIGHT, HTML_THEME, INK_DARK, INK_LIGHT, KEY_DARK, KEY_LIGHT
+from .charts import HTML_THEME
 from .charts import tick as tick
 from .collection import Collection, Recording
 from .report_model import Block, Chart, Heading, Paragraph, Table, build, fmt, subtitle
 from .schema import validate
-
-
-def _heat_vars(colors: tuple[str, ...], inks: tuple[str, ...], keys: tuple[str, ...]) -> str:
-    return "".join(
-        f"--{prefix}{level}:{value};"
-        for prefix, values in (("h", colors), ("i", inks), ("k", keys))
-        for level, value in enumerate(values)
-    )
-
 
 _DARK = (
     "--bg:#0f141c;--card:#161d28;--fg:#e6e9ef;--muted:#98a2b3;"
     "--line:#273142;--accent:#60a5fa;--warn:#f0b46b;--grid:#222b38;"
 )
 CSS = f"""
-:root{{--bg:#f7f8fa;--card:#fff;--fg:#172033;--muted:#667085;--line:#e5e8ee;--accent:#2563eb;--warn:#8a4b0f;--grid:#edf0f3;
-{_heat_vars(HEAT_LIGHT, INK_LIGHT, KEY_LIGHT)}}}
+:root{{--bg:#f7f8fa;--card:#fff;--fg:#172033;--muted:#667085;--line:#e5e8ee;--accent:#2563eb;--warn:#8a4b0f;--grid:#edf0f3}}
 @media (prefers-color-scheme: dark){{:root:not([data-theme="light"]){{
-{_DARK}{_heat_vars(HEAT_DARK, INK_DARK, KEY_DARK)}color-scheme:dark}}}}
-:root[data-theme="dark"]{{{_DARK}{_heat_vars(HEAT_DARK, INK_DARK, KEY_DARK)}color-scheme:dark}}
+{_DARK}color-scheme:dark}}}}
+:root[data-theme="dark"]{{{_DARK}color-scheme:dark}}
 """
 CSS += """
 *{box-sizing:border-box}

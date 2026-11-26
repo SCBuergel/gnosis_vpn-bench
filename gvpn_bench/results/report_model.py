@@ -171,7 +171,7 @@ def _concurrent(collection: Collection) -> list[Block]:
         Chart(
             "overview",
             "Download speed of every client over time, by exit and concurrent clients",
-            lambda t: overview_chart(series, t),
+            lambda t: overview_chart(series),
         ),
     )
     rungs = sorted({p.clients for s in series for p in s.points()} | {r for s in series for r, _ in s.missing_rungs()})

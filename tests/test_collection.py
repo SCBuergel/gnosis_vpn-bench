@@ -5,7 +5,7 @@ import re
 
 from sample_result import sample_result
 
-from gvpn_bench.results.charts import FILE_THEME, HTML_THEME, overview_chart
+from gvpn_bench.results.charts import overview_chart
 from gvpn_bench.results.collection import Collection, Recording
 from gvpn_bench.results.markdown import render_markdown
 from gvpn_bench.results.render import render_collection
@@ -42,7 +42,7 @@ def test_repetitions_become_one_series_with_error_bar():
     (point,) = series.points()
     assert (point.mean, point.low, point.high, len(point.values)) == (44, 40, 48, 3)
     assert series.missing_rungs() == [(2, "timeout")] * 3
-    svg = overview_chart([series], FILE_THEME)
+    svg = overview_chart([series])
     assert svg.count('class="rung"') == 1  # one column: the mean of the runs
     assert "Σ 44.0" in svg and "mean of 3, 40.00–48.00" in svg
 
@@ -50,7 +50,7 @@ def test_repetitions_become_one_series_with_error_bar():
 def test_unmeasured_rungs_are_never_zero():
     series = Collection("t", [recording("a", totals=(None, None))]).series()
     assert series[0].points() == []
-    svg = overview_chart(series, HTML_THEME)
+    svg = overview_chart(series)
     assert "missing data," in svg and "not 0 Mbit/s" in svg and 'class="rung"' not in svg
 
 
@@ -118,7 +118,7 @@ def test_line_breaks_at_a_rung_nobody_measured():
     )
     (series,) = Collection("t", [result]).series()
     assert series.unmeasured() == [2]
-    svg = overview_chart([series], FILE_THEME)
+    svg = overview_chart([series])
     assert re.findall(r'class="rung" data-clients="(\d+)"', svg) == ["1", "3"]
     assert svg.count('class="unmeasured"') == 1  # rung 2 is marked unmeasured, not drawn as 0
 
@@ -128,7 +128,7 @@ def test_series_with_the_same_label_are_both_drawn():
     b = recording("b", address=AUSTRIA, label="GVPN-LT-1")
     series = Collection("t", [a, b]).series()
     assert len(series) == 2
-    assert overview_chart(series, FILE_THEME).count('class="panel-title"') == 2
+    assert overview_chart(series).count('class="panel-title"') == 2
 
 
 def test_markdown_escapes_html_from_data():
