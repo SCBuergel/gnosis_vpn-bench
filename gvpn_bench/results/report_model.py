@@ -156,11 +156,12 @@ def _concurrent(collection: Collection) -> list[Block]:
             "Each client downloads from a dedicated origin; all clients of a rung share a scheduled start. "
             "Different measurement specifications or origin regions form separate series. Rates count only the "
             "common overlap (latest start to earliest end). In the chart each exit is one panel: a rung with "
-            "n clients is a block of n columns, fastest client first, time runs down the column and the "
-            "colour is that client's mean Mbit/s in the interval (key above). Σ is the highest total and the "
+            "n clients is a block of n columns, fastest client first, time runs up the column from the start "
+            "at the bottom and the colour is that client's mean Mbit/s in the interval (key above). Σ is the "
+            "highest total and the "
             "rung it was reached at. With repeated recordings a cell is the mean; a dashed line marks rungs "
-            "not measured in every recording. A stall at 0 Mbit/s, an interval without samples and a rung "
-            "that was not measured each have their own colour; none of them means 0 Mbit/s was measured "
+            "not measured in every recording. A stall at 0 Mbit/s and an interval without samples each have their "
+            "own colour, and a rung that was not measured stays white; none of them means 0 Mbit/s was measured "
             "unless the key says 0.",
             muted=True,
         )
