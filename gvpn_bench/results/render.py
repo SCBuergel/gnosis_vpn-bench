@@ -10,19 +10,33 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
-from .charts import HTML_THEME
+from .charts import HEAT_DARK, HEAT_LIGHT, HTML_THEME, INK_DARK, INK_LIGHT, KEY_DARK, KEY_LIGHT
 from .charts import tick as tick
 from .collection import Collection, Recording
 from .report_model import Block, Chart, Heading, Paragraph, Table, build, fmt, subtitle
 from .schema import validate
 
-CSS = """
-:root{--bg:#f7f8fa;--card:#fff;--fg:#172033;--muted:#667085;--line:#e5e8ee;--accent:#2563eb;--warn:#8a4b0f;--grid:#edf0f3}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
---bg:#0f141c;--card:#161d28;--fg:#e6e9ef;--muted:#98a2b3;
---line:#273142;--accent:#60a5fa;--warn:#f0b46b;--grid:#222b38;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0f141c;--card:#161d28;--fg:#e6e9ef;--muted:#98a2b3;
---line:#273142;--accent:#60a5fa;--warn:#f0b46b;--grid:#222b38;color-scheme:dark}
+
+def _heat_vars(colors: tuple[str, ...], inks: tuple[str, ...], keys: tuple[str, ...]) -> str:
+    return "".join(
+        f"--{prefix}{level}:{value};"
+        for prefix, values in (("h", colors), ("i", inks), ("k", keys))
+        for level, value in enumerate(values)
+    )
+
+
+_DARK = (
+    "--bg:#0f141c;--card:#161d28;--fg:#e6e9ef;--muted:#98a2b3;"
+    "--line:#273142;--accent:#60a5fa;--warn:#f0b46b;--grid:#222b38;"
+)
+CSS = f"""
+:root{{--bg:#f7f8fa;--card:#fff;--fg:#172033;--muted:#667085;--line:#e5e8ee;--accent:#2563eb;--warn:#8a4b0f;--grid:#edf0f3;
+{_heat_vars(HEAT_LIGHT, INK_LIGHT, KEY_LIGHT)}}}
+@media (prefers-color-scheme: dark){{:root:not([data-theme="light"]){{
+{_DARK}{_heat_vars(HEAT_DARK, INK_DARK, KEY_DARK)}color-scheme:dark}}}}
+:root[data-theme="dark"]{{{_DARK}{_heat_vars(HEAT_DARK, INK_DARK, KEY_DARK)}color-scheme:dark}}
+"""
+CSS += """
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,sans-serif}
 main{max-width:1140px;margin:auto;padding-block:32px;
@@ -37,6 +51,8 @@ th,td{padding:8px 10px;border-bottom:1px solid var(--grid);text-align:left;verti
 th{font-weight:500;color:var(--muted);min-width:5.5em}
 td{white-space:nowrap}td.wide{white-space:normal;min-width:18em;overflow-wrap:break-word}
 svg{width:100%;height:auto;display:block;margin:8px 0}
+svg.overview{max-width:680px;margin-inline:auto}
+@media (max-width:600px){section{padding:14px 12px}}
 footer{font-size:12px}a{color:var(--accent)}
 """
 

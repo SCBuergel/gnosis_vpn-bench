@@ -43,14 +43,15 @@ def test_repetitions_become_one_series_with_error_bar():
     assert (point.mean, point.low, point.high, len(point.values)) == (44, 40, 48, 3)
     assert series.missing_rungs() == [(2, "timeout")] * 3
     svg = overview_chart([series], FILE_THEME)
-    assert svg.count("<circle") == 2  # data point and matching legend marker
-    assert "H" in re.search(r'<path d="M[^"]+V[^"]+"', svg).group(0)  # whisker drawn
+    assert svg.count('class="rung"') == 1  # one column: the mean of the runs
+    assert "Σ 44.0" in svg and "mean of 3, 40.00–48.00" in svg
 
 
 def test_unmeasured_rungs_are_never_zero():
     series = Collection("t", [recording("a", totals=(None, None))]).series()
     assert series[0].points() == []
-    assert "missing data, not 0" in overview_chart(series, HTML_THEME)
+    svg = overview_chart(series, HTML_THEME)
+    assert "missing data," in svg and "not 0 Mbit/s" in svg and 'class="rung"' not in svg
 
 
 def test_different_client_versions_are_labelled():
@@ -63,7 +64,7 @@ def test_markdown_has_sections_charts_and_no_zero_for_missing():
     text, charts = render_markdown(collection, extra_links=["[app](https://example.invalid)"])
     for heading in ("## 1. Concurrent bandwidth", "## 2. Per client", "## 3. Availability", "## 4. Provenance"):
         assert heading in text
-    assert "![Total Mbit/s" in text and "charts/overview.png" in charts
+    assert "![Download speed of every client over time" in text and "charts/overview.png" in charts
     assert all(path in text for path in charts)
     assert "not measured (timeout)" in text
     assert 'fill="#ffffff"' in charts["charts/overview.png"].source  # own panel for GitHub dark mode
@@ -105,7 +106,9 @@ def test_partial_failures_in_repetitions_are_shown():
     assert (point.values, point.missing, point.attempts) == ((50,), ("timeout", "timeout"), 3)
     text, charts = render_markdown(collection)
     assert "50.00; 2 of 3 not measured: timeout" in text
-    assert ">1/3</text>" in charts["charts/overview.png"].source
+    source = charts["charts/overview.png"].source
+    assert source.count('class="partial"') == 1  # only rung 2 lost repetitions
+    assert "1 of 3 not measured" not in source and "2 of 3 not measured: timeout" in source
 
 
 def test_line_breaks_at_a_rung_nobody_measured():
@@ -116,7 +119,8 @@ def test_line_breaks_at_a_rung_nobody_measured():
     (series,) = Collection("t", [result]).series()
     assert series.unmeasured() == [2]
     svg = overview_chart([series], FILE_THEME)
-    assert not re.search(r'<path d="M[\d.,]+ L[\d.,]+" fill="none"', svg)
+    assert re.findall(r'class="rung" data-clients="(\d+)"', svg) == ["1", "3"]
+    assert svg.count('class="unmeasured"') == 1  # rung 2 gets a cross, not a bar of height zero
 
 
 def test_series_with_the_same_label_are_both_drawn():
@@ -124,7 +128,7 @@ def test_series_with_the_same_label_are_both_drawn():
     b = recording("b", address=AUSTRIA, label="GVPN-LT-1")
     series = Collection("t", [a, b]).series()
     assert len(series) == 2
-    assert overview_chart(series, FILE_THEME).count("<circle") == 4
+    assert overview_chart(series, FILE_THEME).count('class="panel-title"') == 2
 
 
 def test_markdown_escapes_html_from_data():
