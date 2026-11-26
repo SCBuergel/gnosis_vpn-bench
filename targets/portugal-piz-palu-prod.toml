@@ -1,0 +1,6 @@
+label = "GVPN-POR-1"
+exit_address = "0x71333eca847e4061de97d0268a8f783dc4cd670d"
+network = "piz-palu-prod"
+profile = "v1-piz-palu-prod"
+location = "Portugal"
+notes = "Registered as gvpn:exit on piz-palu-prod; seen by a 1.0.0 client on 2026-11-16."

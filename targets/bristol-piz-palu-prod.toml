@@ -1,0 +1,8 @@
+label = "Isambard Kingdom Brunel"
+exit_address = "0x55da8444ceb45e9344b2b73138d623001e56d3f5"
+network = "piz-palu-prod"
+profile = "v1-piz-palu-prod"
+location = "Bristol"
+notes = """
+Registered as gvpn:exit on piz-palu-prod (meta name "Isambard Kingdom Brunel",
+flag GB, location Bristol); first seen by a client on 2026-11-16."""

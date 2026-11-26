@@ -1,0 +1,6 @@
+label = "GVPN-RS-1"
+exit_address = "0xec8a067f2bc5d9db9a820e251e3cd57a1fb0b8f9"
+network = "piz-palu-prod"
+profile = "v1-piz-palu-prod"
+location = "Belgrade"
+notes = "Seen by a 1.0.0 client on 2026-11-17 as gvpn-rs-1-0ax9 (flag RS, location Belgrade). Not the older serbia-piz-palu-prod address."

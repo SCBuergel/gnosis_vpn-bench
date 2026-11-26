@@ -1,0 +1,6 @@
+label = "GVPN-AU-1"
+exit_address = "0xcd4f2963d114f522bf427b3da457b36957dddf4c"
+network = "piz-palu-prod"
+profile = "v5-piz-palu-prod"
+location = "Australia"
+notes = "Announced as gvpn:exit on the piz-palu-prod indexer; address read from the client on 2026-11-13."

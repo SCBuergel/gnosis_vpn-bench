@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import tempfile
 from datetime import datetime
@@ -130,7 +131,12 @@ def cmd_versions(args: argparse.Namespace) -> int:
 def cmd_mask(args: argparse.Namespace) -> int:
     from .masking import mask_stream
 
-    mask_stream(sys.stdin, sys.stdout)
+    try:
+        mask_stream(sys.stdin, sys.stdout)
+    except BrokenPipeError:
+        # The reader (`head`, a closed pager) left early. Point stdout at
+        # /dev/null so the interpreter's flush at exit does not fail again.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return 0
 
 

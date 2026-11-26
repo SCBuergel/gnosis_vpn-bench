@@ -1,0 +1,6 @@
+label = "GVPN-SPA-1"
+exit_address = "0x4e976116381980b547b377d8161b4ba29bc2f40a"
+network = "piz-palu-prod"
+profile = "v1_1-piz-palu-prod"
+location = "Spain"
+notes = "Registered as gvpn:exit on the piz-palu-prod indexer on 2026-11-24 (name GVPN-SPA-1, no location in its metadata); in Spain according to the user."

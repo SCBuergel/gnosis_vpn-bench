@@ -1,0 +1,6 @@
+label = "Bonnie Prince Charlie"
+exit_address = "0xe7fd1abd8daa1bfa58d96a2620d6e827a64cb2fc"
+network = "piz-palu-prod"
+profile = "v1-piz-palu-prod"
+location = "Edinburgh"
+notes = "Registered as gvpn:exit on piz-palu-prod; seen by a 1.0.0 client on 2026-11-16."

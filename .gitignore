@@ -17,3 +17,5 @@ build/
 runs/
 # Timestamp of the ruff-changed.sh hook's last pass.
 .claude/.ruff-changed.stamp
+# Checkouts that Claude Code creates for agents.
+.claude/worktrees/

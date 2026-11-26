@@ -234,3 +234,13 @@ def test_sweep_logs_each_exit_and_a_reminder(monkeypatch, caplog):
 @dataclasses.dataclass
 class StatusStub:
     destinations: list
+
+
+def test_mask_command_ends_quietly_when_its_reader_leaves():
+    lines = "".join(f"line {number} 10.0.0.1\n" for number in range(20000))
+    launcher = Path(__file__).resolve().parent.parent / "gnosis_vpn-bench"
+    done = subprocess.run(
+        f"{launcher} mask | head -n 1", shell=True, input=lines, capture_output=True, text=True, timeout=60
+    )
+    assert done.stdout == "line 0 <ip>\n"
+    assert done.stderr == ""

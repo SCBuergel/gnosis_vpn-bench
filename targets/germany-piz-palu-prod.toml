@@ -1,0 +1,6 @@
+label = "GVPN-GER-1"
+exit_address = "0xe5ce4ae09ac49e74f3a4d649b93cf0e2cf1de7bf"
+network = "piz-palu-prod"
+profile = "v1-piz-palu-prod"
+location = "Germany"
+notes = "Registered as gvpn:exit on piz-palu-prod; seen by a 1.0.0 client on 2026-11-16."

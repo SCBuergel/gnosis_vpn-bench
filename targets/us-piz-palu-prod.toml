@@ -1,0 +1,6 @@
+label = "GVPN-US-1"
+exit_address = "0xd61cb773673dcfe622872f1c7d9965639d6f8f45"
+network = "piz-palu-prod"
+profile = "v5-piz-palu-prod"
+location = "United States"
+notes = "Announced as gvpn:exit on the piz-palu-prod indexer; address read from the client on 2026-11-13."

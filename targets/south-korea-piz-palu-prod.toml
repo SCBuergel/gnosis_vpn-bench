@@ -1,0 +1,6 @@
+label = "GVPN-KR-1"
+exit_address = "0x7c7101fdcd90c0266a615a0f8a5ab8fed59d0a53"
+network = "piz-palu-prod"
+profile = "v5-piz-palu-prod"
+location = "South Korea"
+notes = "Announced as gvpn:exit on the piz-palu-prod indexer; address read from the client on 2026-11-13."

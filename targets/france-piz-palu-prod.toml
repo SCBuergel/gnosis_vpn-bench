@@ -1,0 +1,6 @@
+label = "GVPN-FRA-1"
+exit_address = "0x3a632485efd3b079955726f090649ed0aa9afd55"
+network = "piz-palu-prod"
+profile = "v1-piz-palu-prod"
+location = "France"
+notes = "Seen by a 1.0.0 client on 2026-11-17 and a 1.1.0 client on 2026-11-21 as gvpn-fra-1-xp4e; the exit publishes no location. In France according to the user (2026-11-21)."

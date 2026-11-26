@@ -1,0 +1,6 @@
+label = "GVPN-KENYA-1"
+exit_address = "0x74d39f57d859d4a513c58a41c899e683d786d587"
+network = "piz-palu-prod"
+profile = "v1-piz-palu-prod"
+location = "Kenya"
+notes = "Registered as gvpn:exit on piz-palu-prod; seen by a 1.0.0 client on 2026-11-16."

@@ -1,0 +1,23 @@
+description = "Snapshot package 1.1.0+20261124011050 on piz-palu-prod, per-user worker"
+network = "piz-palu-prod"
+
+[package]
+channel = "snapshot"
+version = "1.1.0+20261124011050"
+url = "https://download.gnosisvpn.io/linux/apt/pool/snapshot/g/gnosisvpn/gnosisvpn_1.1.0+20261124011050_amd64.deb"
+sha256 = "c7fda3157311e0143b2049a4b438b1332af75d1f394cfe2b574cc9292c0d8b9c"
+
+# Taken from the 1.1.0 profile; the fund step reads each client's own request.
+[funding]
+expected_wxhopr = "225.36"
+expected_xdai = "0.005"
+
+[worker]
+model = "v5-user"
+user = "gvpnbench"
+
+[host.sysctl]
+"net.core.rmem_default" = 8388608
+"net.core.rmem_max" = 16777216
+"net.core.wmem_default" = 8388608
+"net.core.wmem_max" = 16777216

@@ -1,0 +1,6 @@
+label = "GVPN-IN-1"
+exit_address = "0x6cc978516dfe8f007bfaf1736b33fb9e6c7f7e2f"
+network = "piz-palu-prod"
+profile = "v5-piz-palu-prod"
+location = "India"
+notes = "Announced as gvpn:exit on the piz-palu-prod indexer; address read from the client on 2026-11-13."
