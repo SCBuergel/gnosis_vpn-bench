@@ -4,7 +4,8 @@ Costs seconds and nothing else, and saves a whole run when an exit is not
 on the network at all. For each target:
 
 * the exit's node must be a registered account with at least one announced
-  multiaddress;
+  multiaddress, unless the target says ``unannounced = true``: such an exit
+  is reached only through the relays its client config names;
 * for a v5 profile that discovers exits (no target ``client_config``), the
   node must also announce a ``gvpn:exit`` service, because that is the
   only way a v5 client learns about an exit.
@@ -92,7 +93,7 @@ def check(
             if account is None:
                 problems.append(f"{where}: not a registered node on this network")
                 continue
-            if not account.get("multiAddresses"):
+            if not account.get("multiAddresses") and not target.unannounced:
                 problems.append(f"{where}: registered but announces no address")
                 continue
             if profile.worker.kind == "v5-user" and target.client_config is None and not run_client_config:

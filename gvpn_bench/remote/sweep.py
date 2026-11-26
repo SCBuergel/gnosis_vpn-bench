@@ -27,6 +27,7 @@ from ..profiles import Profile
 from ..runs import utc_now
 from ..status import Destination
 from .connect import connect_client, disconnect, vpn_for
+from .ladder import TABLE_REMINDER
 
 log = logging.getLogger("gnosis_speedtest")
 
@@ -147,6 +148,7 @@ def run_sweep(
     for destination in destinations:
         jobs.put(destination)
     rows: list[dict[str, Any]] = []
+    total = len(destinations)
 
     def worker(host: Host) -> None:
         while True:
@@ -155,8 +157,14 @@ def run_sweep(
             except queue.Empty:
                 return
             row = check_exit(host, vm_ips[host.name], profile, destination, origin_ip, ping_target)
-            log.info("%s via %s: %s", destination.name, host.name, row["status"])
+            log.info(
+                "exit %s via %s: %s, %s Mbit/s, ping %s ms",
+                destination.name, host.name, row["status"],
+                row.get("download_mbps") if row.get("download_mbps") is not None else "n/a",
+                round(row["ping_mean_ms"]) if row.get("ping_mean_ms") is not None else "n/a",
+            )  # fmt: skip
             rows.append(row)
+            log.info(TABLE_REMINDER, f"exit {len(rows)} of {total} landed")
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(hosts)) as pool:
         list(pool.map(worker, hosts))

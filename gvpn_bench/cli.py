@@ -118,6 +118,22 @@ def build_bench(args: argparse.Namespace, stamp: str, log_file: Path) -> Bench:
 # ---------------------------------------------------------------------------
 
 
+def cmd_versions(args: argparse.Namespace) -> int:
+    """Print the newest package of each channel; exit 1 when a channel could not be read."""
+    from . import versions
+
+    found = versions.latest()
+    print(versions.describe(found))
+    return 1 if any(isinstance(package, str) for package in found.values()) else 0
+
+
+def cmd_mask(args: argparse.Namespace) -> int:
+    from .masking import mask_stream
+
+    mask_stream(sys.stdin, sys.stdout)
+    return 0
+
+
 def step_name(args: argparse.Namespace) -> str:
     """``cmd_results_push`` → ``results push``: the name the run log ends a step with."""
     return args.run_func.__name__.removeprefix("cmd_").replace("_", " ")
@@ -416,10 +432,20 @@ modes:
 
     add_run_commands(sub)
 
+    p_versions = sub.add_parser(
+        "versions", help="newest Gnosis VPN package per channel (stable, snapshot, experimental)"
+    )
+    p_versions.set_defaults(plain_func=cmd_versions)
+    p_mask = sub.add_parser("mask", help="filter stdin to stdout with every IPv4 address replaced by <ip>")
+    p_mask.set_defaults(plain_func=cmd_mask)
+
     args = parser.parse_args(argv)
     if args.mode is None:
         parser.print_help()
         sys.exit(0)
+    if hasattr(args, "plain_func"):
+        # Neither a run step nor a measurement: no run log, no bench log file.
+        sys.exit(args.plain_func(args))
     if hasattr(args, "run_func"):
         logging.basicConfig(level=getattr(logging, args.log_level), format="%(levelname)s %(message)s")
         sys.exit(run_step(args))

@@ -52,9 +52,25 @@ ICMP get the RTT of the last hop that answered, a lower bound for the
 exit. It prints the regions fastest first; set `region` in `run.toml` to
 the first one.
 
+Before choosing a profile, see which package each channel offers now:
+
+```bash
+./gnosis_vpn-bench versions
+```
+
+It prints the newest `gnosisvpn` package of the stable, snapshot and
+experimental channels with its URL and SHA-256, the three values a
+profile's `[package]` pin needs.
+
 ```bash
 ./gnosis_vpn-bench plan --profile v5-piz-palu-dev --target kaunas
 ```
+
+`plan` ends with three `estimate:` lines: when the first rung starts, how
+long the ladder takes and the whole run including teardown. It prints a
+`WARNING` when a target's file name matches neither its label nor its
+location, and refuses a target that needs a client config together with a
+profile that sets no `client_config_path`.
 
 This creates `<runs_dir>/<id>/run.toml` and refuses a profile and target
 on different networks. Edit `run.toml` to change VM sizes, the region, the
@@ -209,7 +225,13 @@ and is never published. Retries that are expected while a VM boots
 (refused SSH, cloud-init not done, guard units not loaded yet) are logged
 at DEBUG and do not appear in it. It has, per rung, `rung N: X of Y clients connected; exit slots
 a/b in use` and then one line per client, `rung N <client>: <Mbit/s>
-Mbit/s, <bytes> bytes, complete <bool>, ping <ms> ms`. Every step ends
+Mbit/s, <bytes> bytes, complete <bool>, ping <ms> ms`. A sweep has one
+line per exit, `exit <name> via <client>: <status>, <Mbit/s> Mbit/s, ping
+<ms> ms`. After every rung or exit that lands, measured or failed, comes
+`REMINDER: post the preliminary results table (…)`: the operator posts the
+table so far each time. Pipe anything shown outside this machine through
+`./gnosis_vpn-bench mask`, which replaces IPv4 addresses with `<ip>`.
+Every step ends
 with `step <name> finished: exit <code>`. A run's last line is `step
 destroy finished` when the steps run one by one, and `step execute
 finished` for `execute` (which recovers and destroys inside itself); a

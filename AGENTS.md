@@ -10,8 +10,9 @@ Read `README.md` (usage), `docs/runbook.md` (live runs) and
 ```
 
 `.claude/settings.json` runs the same format and fix on each Python file
-Claude edits (`.claude/hooks/ruff-fix.sh`); edits made through shell
-commands are only covered by the check above.
+Claude edits (`.claude/hooks/ruff-fix.sh`) and, after every shell command,
+on the Python files that command changed (`.claude/hooks/ruff-changed.sh`).
+Neither runs the tests; the check above still does.
 
 Tests are offline. They use fakes, localhost and temporary directories,
 never DigitalOcean, VPN exits, wallets, the chain or public ping targets.

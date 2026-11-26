@@ -31,6 +31,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..masking import IPV4
+
 ALLOWED_PUBLIC_IPS = {"9.9.9.9", "1.1.1.1", "8.8.8.8", "149.112.112.112", "1.0.0.1", "8.8.4.4"}
 
 _PEM_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
@@ -39,7 +41,7 @@ _KEY_NAME = re.compile(r'"(private_key|chain_key|packet_key|secret|password|mnem
 # after italic text, which would hide a match from a \b boundary.
 _HEX32 = re.compile(r"0x[0-9a-fA-F]{64}(?![0-9a-fA-F])")
 _DO_TOKEN = re.compile(r"dop_v1_[A-Za-z0-9]+")
-_IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+_IPV4 = IPV4
 
 
 @dataclass

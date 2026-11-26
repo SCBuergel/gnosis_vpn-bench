@@ -2,6 +2,7 @@
 connected-only rungs, one reconnect before a rung, the pre-flight indexer
 check and the 90 s default deadline. All offline."""
 
+import dataclasses
 import time
 from unittest.mock import MagicMock
 
@@ -265,6 +266,8 @@ def test_preflight_rejects_unknown_and_unannounced_nodes(run):
     profile = run.config.profile()
     assert "not a registered node" in preflight.check(profile, run.config.targets(), indexer({}))[0]
     assert "announces no address" in preflight.check(profile, run.config.targets(), indexer({SERBIA: []}))[0]
+    quiet = [dataclasses.replace(target, unannounced=True) for target in run.config.targets()]
+    assert preflight.check(profile, quiet, indexer({SERBIA: []})) == []
 
 
 def test_preflight_needs_a_gvpn_exit_service_for_v5(tmp_path):

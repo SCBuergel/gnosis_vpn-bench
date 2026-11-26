@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import estimate
 from .profiles import CONFIG_ROOT, list_names, load_target
 from .results.store import write_report
 from .runs import STEPS, Run, check_private_file, load_user_config, open_run, plan_run
@@ -45,6 +46,9 @@ def cmd_plan(args: argparse.Namespace) -> int:
     print(f"  profile   : {profile.name} ({profile.worker.kind}, {profile.package.channel})")
     for target in targets:
         print(f"  target    : {target.label} {target.exit_address} on {target.network}")
+        warning = estimate.name_warning(target)
+        if warning:
+            print(f"  WARNING   : {warning}")
     if not profile.package.pinned:
         print("  WARNING   : profile has no package pin; provision will refuse until it is pinned")
     infra = run.config.infra
@@ -52,6 +56,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
         f"  machines  : 1 origin ({infra.origin_size}) + {infra.clients} clients ({infra.client_size}) "
         f"in {infra.provider} {infra.region}; deadline {infra.deadline_hours} h"
     )
+    for line in estimate.describe(run.config):
+        print(f"  {line}")
     print(f"Edit {run.path / 'run.toml'} to change sizes or the ladder, then: provision {run.config.id}")
     return 0
 

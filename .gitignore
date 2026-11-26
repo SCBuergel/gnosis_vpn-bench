@@ -15,3 +15,5 @@ build/
 # Run directories hold SSH keys, inventories and payment state. They live
 # outside the repo by default; never commit one if you point --runs-dir here.
 runs/
+# Timestamp of the ruff-changed.sh hook's last pass.
+.claude/.ruff-changed.stamp

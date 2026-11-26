@@ -57,7 +57,18 @@ def cloud_config(public_key: str) -> str:
         "bootcmd": [["sh", "-c", 'chage -d "$(date +%F)" -M 99999 root']],
         "package_update": True,
         "packages": PACKAGES,
+        # With ssh_via_origin every client's SSH passes through the origin's sshd,
+        # whose default MaxStartups (10:30:100) drops connections once more than
+        # 10 are still authenticating; a run with more than 10 clients reaches that.
+        "write_files": [
+            {
+                "path": "/etc/ssh/sshd_config.d/10-gvpn-bench.conf",
+                "content": "MaxStartups 200:30:400\nMaxSessions 100\n",
+                "permissions": "0644",
+            }
+        ],
         "runcmd": [
+            ["systemctl", "reload", "ssh"],
             ["systemctl", "stop", "nginx"],
             ["systemctl", "enable", "--now", "chrony"],
             ["touch", READY_MARKER],
@@ -194,7 +205,17 @@ def upload_tools(host: Host) -> None:
         write_file(host, f"{REMOTE_DIR}/{name}", asset_bytes(name), mode="700")
 
 
+def ensure_packages(host: Host) -> None:
+    """Install what cloud-init's single attempt may have missed (a mirror answering 404)."""
+    result = run_script(host, asset("ensure-packages.sh"), PACKAGES, timeout_s=600)
+    if not result.ok:
+        raise RuntimeError(f"{host.name}: packages missing after retries: {result.stderr.strip()[-300:]}")
+    if "installed:" in result.stdout:
+        log.warning("%s: cloud-init had not installed every package; %s", host.name, result.stdout.strip()[-200:])
+
+
 def prepare_origin(run: Run, host: Host) -> dict[str, Any]:
+    ensure_packages(host)
     upload_tools(host)
     result = run_script(host, asset("setup-origin.sh"), [str(run.config.ladder.transfer_bytes)], timeout_s=300)
     if not result.ok:
@@ -208,6 +229,7 @@ def prepare_origin(run: Run, host: Host) -> dict[str, Any]:
 
 
 def prepare_client(run: Run, profile: Profile, host: Host) -> None:
+    ensure_packages(host)
     upload_tools(host)
     worker = profile.worker
     package = profile.package

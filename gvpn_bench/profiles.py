@@ -141,6 +141,8 @@ class Target:
     last_verified: date | None
     notes: str
     client_config: Path | None = None
+    # The exit publishes no address and is reached through relays its client config names.
+    unannounced: bool = False
 
 
 def _read_toml(path: Path) -> dict[str, Any]:
@@ -250,6 +252,7 @@ def load_target(name: str, root: Path = CONFIG_ROOT) -> Target:
         last_verified=verified if isinstance(verified, date) else None,
         notes=str(data.get("notes", "")),
         client_config=root / data["client_config"] if data.get("client_config") else None,
+        unannounced=bool(data.get("unannounced", False)),
     )
 
 

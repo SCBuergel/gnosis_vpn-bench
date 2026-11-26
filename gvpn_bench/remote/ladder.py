@@ -44,6 +44,8 @@ T = TypeVar("T")
 FIRST_RUNG_LEAD_S = 8.0
 MIN_LEAD_S = 2.0
 COLLECT_GRACE_S = 25.0
+# Log watchers match this line: the operator posts the table so far each time one appears.
+TABLE_REMINDER = "REMINDER: post the preliminary results table (%s)"
 
 
 def parallel(function: Callable[[Host], T], hosts: list[Host]) -> dict[str, T]:
@@ -159,6 +161,13 @@ def fetch_pings(host: Host, attempt: str, rung: int) -> list[dict[str, Any]] | N
         except (RuntimeError, ValueError):
             time.sleep(1)
     return None
+
+
+def remind(rungs: list[dict[str, Any]], total: int) -> None:
+    """After a rung landed, measured or failed, log the reminder; skipped rungs get none."""
+    if rungs and rungs[-1]["status"] != "not_run":
+        last = rungs[-1]
+        log.info(TABLE_REMINDER, f"rung {last['rung']} landed, {len(rungs)} of {total}: {last['status']}")
 
 
 def empty_rung(rung: int, clients: list[str], status: str, failure: str, detail: str = "") -> dict[str, Any]:
@@ -279,6 +288,7 @@ def run_ladder(
     previous_end: float | None = None
     next_start: float | None = None
     for index, rung in enumerate(spec.rungs):
+        remind(rungs, len(spec.rungs))
         hosts = client_hosts[:rung]
         names = [h.name for h in hosts]
         if any(r["status"] != "measured" for r in rungs):
@@ -354,6 +364,7 @@ def run_ladder(
                 rung, client["client"], client["mbps"], client["downloaded_bytes"], client["complete"],
                 round(client["ping_mean_ms"]) if client["ping_mean_ms"] is not None else "n/a",
             )  # fmt: skip
+    remind(rungs, len(spec.rungs))
     # All rungs done: now fetch the complete ping logs and recompute. Raw data
     # goes to one folder per ladder attempt so a later pass never overwrites it.
     attempt_dir = data_dir / attempt

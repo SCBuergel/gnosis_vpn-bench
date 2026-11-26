@@ -339,6 +339,12 @@ def plan_run(
     client_config = client_config or (configs.pop() if configs else None)
     if client_config is not None and not client_config.exists():
         raise FileNotFoundError(client_config)
+    if client_config is not None and profile.client_config_path is None:
+        # provision refuses this too; saying so here saves planning a run that cannot start.
+        raise ValueError(
+            f"these targets need the client config {client_config.name}, but profile {profile.name} "
+            "sets no client_config_path; use a profile that does (a '-pinned' one)"
+        )
     path = user.runs_dir / run_id
     if path.exists():
         raise FileExistsError(f"{path} already exists")

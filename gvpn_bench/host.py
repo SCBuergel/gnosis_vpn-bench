@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import shlex
 import subprocess
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,9 @@ log = logging.getLogger("gnosis_speedtest")
 # Return codes for failures that happen before the command produces one.
 RC_TIMEOUT = -1
 RC_NOT_FOUND = -127
+RC_SSH_FAILED = 255
+WRITE_ATTEMPTS = 3
+WRITE_RETRY_PAUSE_S = 5.0
 
 # curl exits 28 when --max-time expires; that still yields a usable speed.
 _QUIET_RETURN_CODES = (0, 28)
@@ -239,11 +243,19 @@ def run_script(
 def write_file(host: Host, path: str, data: bytes, *, mode: str = "600", timeout_s: float = 60) -> None:
     """Write *data* to *path* on *host* atomically with the given octal mode."""
     script = 'umask 077; tmp="$1.tmp.$$"; cat > "$tmp"; chmod "$2" "$tmp"; mv -f "$tmp" "$1"\n'
-    result = host.run(
-        ["sh", "-c", script, "write_file", path, mode],
-        timeout_s=timeout_s,
-        input_bytes=data,
-    )
+    for attempt in range(WRITE_ATTEMPTS):
+        result = host.run(
+            ["sh", "-c", script, "write_file", path, mode],
+            timeout_s=timeout_s,
+            input_bytes=data,
+        )
+        # 255 is ssh's own failure (connection closed or refused), not the command's.
+        # The write is atomic, so sending it again is safe; one dropped connection
+        # must not end a run whose other machines are fine.
+        if result.returncode != RC_SSH_FAILED or attempt + 1 == WRITE_ATTEMPTS:
+            break
+        log.warning("%s: ssh failed while writing %s; retrying", host.name, path)
+        time.sleep(WRITE_RETRY_PAUSE_S)
     if not result.ok:
         raise RuntimeError(f"{host.name}: cannot write {path}: {result.stderr.strip()[:200]}")
 
