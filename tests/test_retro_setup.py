@@ -7,6 +7,7 @@ import io
 import logging
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_runs import user_config
@@ -201,3 +202,35 @@ def test_reminder_after_each_rung_that_landed(caplog):
     ladder.remind(rungs, 3)
     ladder.remind([], 3)
     assert "REMINDER" not in caplog.text
+
+
+def test_sweep_logs_each_exit_and_a_reminder(monkeypatch, caplog):
+    from gvpn_bench.remote import sweep
+    from gvpn_bench.status import Destination
+
+    exits = [
+        Destination("1", "0xaa", "Kaunas", "Kaunas", None, {}),
+        Destination("2", "0xbb", "Bristol", "Bristol", None, {}),
+    ]
+    rows = {
+        "0xaa": {"exit_label": "Kaunas", "status": "connected", "download_mbps": 12.345, "ping_mean_ms": 41.6},
+        "0xbb": {"exit_label": "Bristol", "status": "timeout", "download_mbps": None, "ping_mean_ms": None},
+    }
+    client = SimpleNamespace(name="client1")
+    monkeypatch.setattr(sweep, "vpn_for", lambda host, profile: SimpleNamespace(status=lambda: StatusStub(exits)))
+    monkeypatch.setattr(
+        sweep, "check_exit", lambda host, ip, profile, destination, origin, target: rows[destination.address]
+    )
+    caplog.set_level(logging.INFO, logger="gnosis_speedtest")
+
+    assert sweep.run_sweep([client], {"client1": "<ip>"}, None, "<ip>", "<ip>") == [rows["0xbb"], rows["0xaa"]]
+
+    assert "exit Kaunas via client1: connected, 12.345 Mbit/s, ping 42 ms" in caplog.text
+    assert "exit Bristol via client1: timeout, n/a Mbit/s, ping n/a ms" in caplog.text
+    assert "REMINDER: post the preliminary results table (exit 1 of 2 landed)" in caplog.text
+    assert "REMINDER: post the preliminary results table (exit 2 of 2 landed)" in caplog.text
+
+
+@dataclasses.dataclass
+class StatusStub:
+    destinations: list

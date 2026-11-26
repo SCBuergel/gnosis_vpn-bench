@@ -175,7 +175,7 @@ def test_each_client_is_a_column_of_time_cells_with_a_gap_between_rungs():
     assert float(two.attrib["x"]) - float(one.attrib["x"]) == pytest.approx(2 * pitch, abs=0.02)
     in_two = [cell for cell in heat_cells(root) if cell[1] >= float(two.attrib["x"]) - 0.01]
     sampled = sorted(cell for cell in in_two if cell[1] < float(two.attrib["x"]) + pitch / 2)
-    # The sampled client: a fast second, an unsampled second (no cell), then 0 Mbit/s at 50 s in grey.
+    # The sampled client: a fast second, an unsampled second (no cell), then 0 Mbit/s at 50 s in the zero colour.
     assert [level for level, _, _ in sorted(sampled, key=lambda cell: cell[2])] == [8, 0]
     # The client without samples shows its rung rate in one run down the whole column.
     assert len(in_two) - len(sampled) == 1
@@ -220,7 +220,7 @@ def test_client_without_data_has_an_empty_column_not_zero():
         )
     )
     two = root.findall("s:rect[@class='rung']", NS)[1]
-    assert "per client 30.0, 0.0" in two.find("s:title", NS).text
+    assert "per client 30.0, n/a" in two.find("s:title", NS).text
     second_column = float(two.attrib["x"]) + float(two.attrib["width"]) / 2
     assert not [cell for cell in heat_cells(root) if cell[1] >= second_column - 0.01]
 
@@ -306,3 +306,19 @@ def test_report_adds_total_only_to_download_charts_and_accounts_for_missing_clie
     assert all('class="total-line"' in b.draw(FILE_THEME) for b in throughput)
     assert all('class="total-line"' not in b.draw(FILE_THEME) for b in latency)
     assert "Total: no complete samples" in throughput[0].draw(FILE_THEME)
+
+
+def test_client_without_a_rate_stays_out_of_the_mean_over_repetitions():
+    from gvpn_bench.results.charts import _client_columns
+
+    recordings = [
+        Recording("a", two_client_result(None, [30.0, 30.0, 30.0])),
+        Recording("b", two_client_result(10.0, [30.0, 30.0, 30.0])),
+    ]
+    for recording in recordings:
+        # Same total in both, so the recordings differ only in the second client's rate.
+        recording.result["concurrent"]["rungs"][1]["total_mbps"] = 30.0 if recording.name == "a" else 40.0
+    (series,) = Collection("t", recordings).series()
+    first, second = _client_columns(series, 2, 9, 10.0)
+    assert first[0] == pytest.approx(30.0)
+    assert second[0] == pytest.approx(10.0)  # not (0 + 10) / 2

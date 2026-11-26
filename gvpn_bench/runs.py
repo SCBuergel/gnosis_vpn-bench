@@ -343,7 +343,7 @@ def plan_run(
         # provision refuses this too; saying so here saves planning a run that cannot start.
         raise ValueError(
             f"these targets need the client config {client_config.name}, but profile {profile.name} "
-            "sets no client_config_path; use a profile that does (a '-pinned' one)"
+            "sets no client_config_path; use a profile that does (for example a '-pinned' one)"
         )
     path = user.runs_dir / run_id
     if path.exists():

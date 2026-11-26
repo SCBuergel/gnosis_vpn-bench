@@ -64,6 +64,16 @@ def test_cloud_config_is_json_after_header():
     assert "chage" not in json.dumps(data["runcmd"])
 
 
+def test_cloud_config_raises_the_sshd_limits_before_the_machine_is_ready():
+    data = json.loads(provision.cloud_config("ssh-ed25519 AAAA test").split("\n", 1)[1])
+    (drop_in,) = data["write_files"]
+    assert drop_in["path"].startswith("/etc/ssh/sshd_config.d/")
+    assert "MaxStartups 200:30:400" in drop_in["content"].splitlines()
+    assert "MaxSessions 100" in drop_in["content"].splitlines()
+    reload_at = data["runcmd"].index(["systemctl", "reload", "ssh"])
+    assert reload_at < data["runcmd"].index(["touch", provision.READY_MARKER])
+
+
 def test_ready_probe_never_multiplexes(monkeypatch, tmp_path):
     from gvpn_bench.host import CommandResult, SshHost
 

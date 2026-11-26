@@ -241,20 +241,23 @@ def _columns(count: int) -> int:
 
 
 HEAT_STEPS = 8  # colour classes above zero; index 0 of a theme's ``heat`` is "0 Mbit/s"
-Column = tuple[float, list[float | None]]  # one client: mean Mbit/s and its rate per time interval
+# One client: its mean Mbit/s (None when not measured) and its rate per time interval.
+Column = tuple[float | None, list[float | None]]
 
 
 def _run_columns(rung: dict[str, Any], rows: int, bin_s: float) -> list[Column]:
     """One column per client of a measured rung, fastest first.
 
     A client without samples gets its rung rate in every interval, or no
-    interval at all when it moved no data. Older recordings without usable
+    interval at all when it moved no data. A client without a rate keeps
+    ``None``: it is never counted as 0 Mbit/s. Older recordings without usable
     client rates show the even share of the total.
     """
     clients = int(rung["rung"])
     per_client = rung.get("per_client") or []
-    rates = [float(c.get("mbps") or 0.0) for c in per_client]
-    if len(rates) != clients or not math.isclose(math.fsum(rates), rung["total_mbps"], rel_tol=0.02):
+    rates = [None if c.get("mbps") is None else float(c["mbps"]) for c in per_client]
+    known = [rate for rate in rates if rate is not None]
+    if len(rates) != clients or not known or not math.isclose(math.fsum(known), rung["total_mbps"], rel_tol=0.02):
         share = rung["total_mbps"] / clients
         return [(share, [share] * rows)] * clients
     columns: list[Column] = []
@@ -271,7 +274,7 @@ def _run_columns(rung: dict[str, Any], rows: int, bin_s: float) -> list[Column]:
             columns.append((rate, [sums[i] / counts[i] if counts[i] else None for i in range(rows)]))
         else:
             columns.append((rate, [rate if rate else None] * rows))
-    return sorted(columns, key=lambda column: column[0], reverse=True)
+    return sorted(columns, key=lambda column: -1.0 if column[0] is None else column[0], reverse=True)
 
 
 def _client_columns(series: Series, clients: int, rows: int, bin_s: float) -> list[Column]:
@@ -288,7 +291,8 @@ def _client_columns(series: Series, clients: int, rows: int, bin_s: float) -> li
         for row in range(rows):
             values = [cells_of_run[row] for _, cells_of_run in rank if cells_of_run[row] is not None]
             cells.append(statistics.fmean(values) if values else None)
-        merged.append((statistics.fmean(rate for rate, _ in rank), cells))
+        rates = [rate for rate, _ in rank if rate is not None]
+        merged.append((statistics.fmean(rates) if rates else None, cells))
     return merged
 
 
@@ -298,20 +302,6 @@ def _heat_top(value: float) -> float:
         return 8.0
     magnitude = 10 ** math.floor(math.log10(value))
     return next(m * magnitude for m in (1.6, 2.4, 3.2, 4, 4.8, 6.4, 8, 12, 16) if m * magnitude >= value)
-
-
-def _key(parts: list[str], items: list[tuple[str, str]], y: float, theme: Theme) -> float:
-    """One line of chart key, wrapped at the image edge; returns the last baseline."""
-    x = 0.0
-    for sample, text in items:
-        item_width = 14 + len(text) * SMALL_SIZE * 0.56 + 10
-        if x and x + item_width > OVERVIEW_WIDTH:
-            x = 0.0
-            y += 13
-        parts.append(f'<g class="key" transform="translate({x:.1f},{y:.1f})">{sample}')
-        parts.append(f'<text x="14" font-size="{SMALL_SIZE}" fill="{theme.text}">{escape(text)}</text></g>')
-        x += item_width
-    return y
 
 
 def overview_chart(series: list[Series], theme: Theme) -> str:
@@ -482,7 +472,7 @@ def overview_chart(series: list[Series], theme: Theme) -> str:
                 tip += f" (mean of {len(p.values)}, {p.low:.2f}–{p.high:.2f})"
             if p.missing:
                 tip += f"; {len(p.missing)} of {p.attempts} not measured: {', '.join(sorted(set(p.missing)))}"
-            tip += "; per client " + ", ".join(f"{rate:.1f}" for rate, _ in group)
+            tip += "; per client " + ", ".join("n/a" if rate is None else f"{rate:.1f}" for rate, _ in group)
             block("rung", p.clients, NO_SAMPLE, tip)
             if p.missing:
                 partial.append(

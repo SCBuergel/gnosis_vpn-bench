@@ -366,10 +366,12 @@ Live multi-cycle experiments retain their distinct stable slot names while pendi
 the completed archive can use timestamp-only names once recording starts are known.
 
 `results push` adds the given runs' recordings and one report over all of
-them: one line per exit in the overview chart, and error bars (min to max
-around the mean) where the same exit, network, profile and client package
-were recorded more than once with matching measurement settings and origin
-region. Different settings remain separate series.
+them: one heat-map panel per exit in the overview chart, and the mean
+(with the min to max range in the tooltip and tables) where the same exit,
+network, profile and client package were recorded more than once with
+matching measurement settings and origin region. A rung that only some of
+those recordings measured has a dashed line under it. Different settings
+remain separate series.
 
 For recordings with experiment metadata, the report has a schedule matrix in
 cycle and exit order. Each recording shows its own ladder totals, overlap,

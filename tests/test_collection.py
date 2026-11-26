@@ -120,7 +120,7 @@ def test_line_breaks_at_a_rung_nobody_measured():
     assert series.unmeasured() == [2]
     svg = overview_chart([series], FILE_THEME)
     assert re.findall(r'class="rung" data-clients="(\d+)"', svg) == ["1", "3"]
-    assert svg.count('class="unmeasured"') == 1  # rung 2 gets a cross, not a bar of height zero
+    assert svg.count('class="unmeasured"') == 1  # rung 2 is marked unmeasured, not drawn as 0
 
 
 def test_series_with_the_same_label_are_both_drawn():
