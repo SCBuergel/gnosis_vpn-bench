@@ -155,8 +155,9 @@ def _concurrent(collection: Collection) -> list[Block]:
         Paragraph(
             "Each client downloads from a dedicated origin; all clients of a rung share a scheduled start. "
             "Different measurement specifications or origin regions form separate series. Rates count only the "
-            "common overlap (latest start to earliest end). In the chart each exit is one panel: a rung with "
-            "n clients is a block of n columns, fastest client first, time runs up the column from the start "
+            "common overlap (latest start to earliest end). In the chart each exit is one panel and every rung "
+            "is equally wide: a rung with n clients is a block of n columns, each an n-th of the rung's width, "
+            "fastest client first. Time runs up the column from the start "
             "at the bottom and the colour is that client's mean Mbit/s in the interval (key above). Σ is the "
             "highest total and the "
             "rung it was reached at. With repeated recordings a cell is the mean; a dashed line marks rungs "
@@ -172,7 +173,7 @@ def _concurrent(collection: Collection) -> list[Block]:
         Chart(
             "overview",
             "Download speed of every client over time, by exit and concurrent clients",
-            lambda t: overview_chart(series),
+            lambda t: overview_chart(series, t.overview_columns),
         ),
     )
     rungs = sorted({p.clients for s in series for p in s.points()} | {r for s in series for r, _ in s.missing_rungs()})

@@ -60,6 +60,7 @@ class Theme:
     grid: str
     strong: str
     warn: str
+    overview_columns: int | None = None  # panels per row of the overview heat map; None = by number of series
 
 
 HTML_THEME = Theme(
@@ -69,6 +70,7 @@ HTML_THEME = Theme(
     grid="var(--grid)",
     strong="var(--fg)",
     warn="var(--warn)",
+    overview_columns=4,  # the page is wider than the PNG (the user asked for four on 2026-11-27)
 )
 # The overview chart has one fixed look in every theme: white ground, black text
 # (the user asked for that on 2026-11-26). Slow to fast runs yellow, green, blue,
@@ -208,7 +210,10 @@ def _legend(
 
 
 OVERVIEW_WIDTH = 340  # viewBox units: about one CSS pixel each on a phone
-CLIENTS_SIZE = 8  # client counts: small enough that "1" fits over the one-column first rung
+CLIENTS_SIZE = 8  # client counts along the bottom edge of a panel
+RUNG_GAP = 1.5  # units between two rungs of a panel
+PLATE_OPACITY = 0.5  # of the white ground behind every label on the data
+OVERVIEW_WIDE_PLOT_HEIGHT = 150  # panel height when a caller asks for more than two panels per row
 OVERVIEW_PLOT_HEIGHT = {1: 330, 2: 230, 3: 150, 4: 118}  # by number of panel columns
 OVERVIEW_TALL_GRID = 628  # units that the panel rows of a two-column grid may fill, gaps included
 TITLE_SIZE, SMALL_SIZE, VALUE_SIZE = 11, 9.5, 10
@@ -288,38 +293,52 @@ def _heat_top(value: float) -> float:
     return next(m * magnitude for m in (1.6, 2.4, 3.2, 4, 4.8, 6.4, 8, 12, 16) if m * magnitude >= value)
 
 
-def overview_chart(series: list[Series]) -> str:
+def _text_width(text: str, size: float) -> float:
+    """About the width of *text* in DejaVu Sans at *size*: enough to lay a ground behind it."""
+    return size * sum(0.66 if c.isupper() else 0.32 if c in " .," else 0.38 if c == "-" else 0.6 for c in text)
+
+
+def overview_chart(series: list[Series], columns: int | None = None) -> str:
     """Download speed of every client over time: a grid of heat maps, one per series.
 
     The panels share axes and colour scale and fill the image, so up to
     twelve series fit one phone screen (the user asked for that on
-    2026-11-25). In a panel, a rung with n clients is a block of n columns,
-    fastest client first, with one empty column between rungs. Time runs
+    2026-11-25). In a panel every rung is equally wide: a rung with n
+    clients is a block of n columns, fastest client first, each a n-th of
+    the rung's width (asked for on 2026-11-27). Time runs
     up a column, from the start at the bottom; each cell's colour is that
     client's mean Mbit/s in that interval. A cell without a sample is grey
     and a rung nobody measured stays white; neither is the colour of
     0 Mbit/s.
 
     The look is the same in every theme: a white ground and small, regular,
-    solid black labels on the data (the user asked for that on 2026-11-26,
-    after see-through labels proved hard to read).
+    solid black labels on the data, each on a half-transparent white plate
+    (the user asked for that on 2026-11-26 and 2026-11-27, after
+    see-through labels proved hard to read).
+
+    *columns* asks for that many panels per row. More than two keep the
+    panel size of the two-column grid and widen the image instead, for a
+    page that is wider than a phone.
     """
     width = OVERVIEW_WIDTH
     cols = _columns(len(series))
+    wide = columns is not None and columns > 2 and len(series) > 2
     plot_height = OVERVIEW_PLOT_HEIGHT[cols]
-    if cols == 2 and len(series) > 4:
+    if wide:
+        cols = min(columns or 2, len(series))
+        width = OVERVIEW_WIDTH * cols // 2
+        plot_height = OVERVIEW_WIDE_PLOT_HEIGHT
+    elif cols == 2 and len(series) > 4:
         # Three to five rows of two panels share the phone screen that two rows fill at full height.
         plot_height = OVERVIEW_TALL_GRID // math.ceil(len(series) / 2) - 2
-    gap = 2.0  # between panels; inside a panel the only gaps are the empty columns between rungs
-    # A margin of one gap on both sides, so the label of the narrow first rung
-    # can sit centred on its column without leaving the image.
+    gap = 2.0  # between panels, and as a margin on both sides of the image
     panel_width = (width - gap * (cols + 1)) / cols
     points = [s.points() for s in series]
     all_points = [p for pts in points for p in pts]
     rungs = {p.clients for p in all_points} | {r for s in series for r, _ in s.missing_rungs()} or {1}
     xs = list(range(min(rungs), max(rungs) + 1))
-    pitch = panel_width / (sum(xs) + len(xs) - 1)  # one client's column; one empty column between rungs
-    starts = {clients: (sum(xs[:i]) + i) * pitch for i, clients in enumerate(xs)}
+    rung_width = (panel_width - RUNG_GAP * (len(xs) - 1)) / len(xs)
+    starts = {clients: i * (rung_width + RUNG_GAP) for i, clients in enumerate(xs)}
     deadlines = [float(r.result["concurrent"]["spec"]["deadline_s"]) for s in series for r in s.recordings if r.rungs()]
     deadline = max(deadlines, default=90.0)
     bin_s = 1.0 if cols == 1 else 3.0
@@ -398,7 +417,7 @@ def overview_chart(series: list[Series]) -> str:
         base = plot_top + plot_height
 
         def centre(clients: int, x0: float = x0) -> float:
-            return x0 + starts[clients] + clients * pitch / 2
+            return x0 + starts[clients] + rung_width / 2
 
         # Labels are drawn after the panel's cells, on top of them.
         texts: list[str] = []
@@ -406,6 +425,12 @@ def overview_chart(series: list[Series]) -> str:
         def write(
             x: float, y: float, text: str, size: float, css: str, anchor: str = "start", texts: list[str] = texts
         ) -> None:
+            span = _text_width(text, size)
+            left = {"start": x, "middle": x - span / 2, "end": x - span}[anchor]
+            texts.append(
+                f'<rect class="plate" x="{left - 1:.1f}" y="{y - size * 0.82:.1f}" width="{span + 2:.1f}" '
+                f'height="{size * 1.05:.1f}" fill="{OVERVIEW_GROUND}" fill-opacity="{PLATE_OPACITY}"/>'
+            )
             texts.append(
                 f'<text class="{css}" x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}" font-size="{size}" '
                 f'fill="{OVERVIEW_TEXT}">{escape(text)}</text>'
@@ -419,10 +444,7 @@ def overview_chart(series: list[Series]) -> str:
             x0: float = x0,
             plot_top: float = plot_top,
         ) -> None:
-            shape = (
-                f'x="{x0 + starts[clients]:.2f}" y="{plot_top:.1f}" width="{clients * pitch:.2f}" '
-                f'height="{plot_height}"'
-            )
+            shape = f'x="{x0 + starts[clients]:.2f}" y="{plot_top:.1f}" width="{rung_width:.2f}" height="{plot_height}"'
             title = f"<title>{escape(tip)}</title>" if tip else ""
             body.append(
                 f'<rect class="{css}" data-clients="{clients}" {shape} fill="{OVERVIEW_HEAT[level]}">{title}</rect>'
@@ -444,6 +466,7 @@ def overview_chart(series: list[Series]) -> str:
         for p in pts:
             group = columns[index][p.clients]
             left = x0 + starts[p.clients]
+            pitch = rung_width / p.clients  # one client's column
             tip = f"{s.label}, {p.clients} client{'s' if p.clients != 1 else ''}: {p.mean:.2f} Mbit/s in total"
             if len(p.values) > 1:
                 tip += f" (mean of {len(p.values)}, {p.low:.2f}–{p.high:.2f})"
@@ -453,7 +476,7 @@ def overview_chart(series: list[Series]) -> str:
             block("rung", p.clients, NO_SAMPLE, tip)
             if p.missing:
                 partial.append(
-                    f'<path class="partial" d="M{left:.1f},{base - 1:.1f} h{p.clients * pitch:.1f}" '
+                    f'<path class="partial" d="M{left:.1f},{base - 1:.1f} h{rung_width:.1f}" '
                     f'stroke="{OVERVIEW_WARN}" stroke-width="2" stroke-dasharray="2 1.5"/>'
                 )
             for place, (_, column) in enumerate(group):
@@ -527,7 +550,8 @@ def overview_chart(series: list[Series]) -> str:
                 write(x0 + panel_width - 2, y, f"{t} s", 9, "time", anchor="end")
         body.extend(texts)
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" class="overview" viewBox="0 0 {width} {height}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" class="{"overview wide" if wide else "overview"}" '
+        f'viewBox="0 0 {width} {height}" '
         f'width="{2 * width}" height="{2 * height}" role="img" '
         f'aria-label="Mbit/s of each client over time, by number of concurrent clients" '
         f'font-family="DejaVu Sans, sans-serif">'

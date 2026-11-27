@@ -369,7 +369,9 @@ Live multi-cycle experiments retain their distinct stable slot names while pendi
 the completed archive can use timestamp-only names once recording starts are known.
 
 `results push` adds the given runs' recordings and one report over all of
-them: one heat-map panel per exit in the overview chart, and the mean
+them: one heat-map panel per exit in the overview chart (every rung equally
+wide, black labels on half-transparent white plates; two panels per row in
+the PNG, four in `report.html`), and the mean
 (with the min to max range in the tooltip and tables) where the same exit,
 network, profile and client package were recorded more than once with
 matching measurement settings and origin region. A rung that only some of

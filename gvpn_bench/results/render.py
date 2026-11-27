@@ -41,7 +41,7 @@ th,td{padding:8px 10px;border-bottom:1px solid var(--grid);text-align:left;verti
 th{font-weight:500;color:var(--muted);min-width:5.5em}
 td{white-space:nowrap}td.wide{white-space:normal;min-width:18em;overflow-wrap:break-word}
 svg{width:100%;height:auto;display:block;margin:8px 0}
-svg.overview{max-width:680px;margin-inline:auto}
+svg.overview{max-width:680px;margin-inline:auto}svg.overview.wide{max-width:1360px}
 @media (max-width:600px){section{padding:14px 12px}}
 footer{font-size:12px}a{color:var(--accent)}
 """

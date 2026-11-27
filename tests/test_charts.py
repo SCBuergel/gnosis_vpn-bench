@@ -12,6 +12,7 @@ from gvpn_bench.results.charts import (
     FILE_THEME,
     NOT_MEASURED,
     OVERVIEW_HEAT,
+    RUNG_GAP,
     PngChart,
     _heat_top,
     key_ink,
@@ -160,15 +161,21 @@ def heat_cells(root):
     return cells
 
 
-def test_each_client_is_a_column_of_time_cells_with_a_gap_between_rungs():
+def test_rungs_are_equally_wide_and_each_client_is_a_share_of_its_rung():
     root = ET.fromstring(
         overview_chart(Collection("t", [Recording("a", two_client_result(10.0, [30.0, None, 0.0]))]).series())
     )
     one, two = root.findall("s:rect[@class='rung']", NS)
-    pitch = float(one.attrib["width"])
-    assert float(two.attrib["width"]) == pytest.approx(2 * pitch, abs=0.02)
-    # One empty column separates the blocks of rung 1 and rung 2.
-    assert float(two.attrib["x"]) - float(one.attrib["x"]) == pytest.approx(2 * pitch, abs=0.02)
+    rung_width = float(one.attrib["width"])
+    assert float(two.attrib["width"]) == pytest.approx(rung_width, abs=0.02)
+    assert float(two.attrib["x"]) - float(one.attrib["x"]) == pytest.approx(rung_width + RUNG_GAP, abs=0.02)
+    pitch = rung_width / 2  # a client of the two-client rung is half as wide as the one of rung 1
+    widths = {
+        round(float(move.split("h")[1].split("v")[0]), 2)
+        for path in root.findall(".//s:path[@class='heat']", NS)
+        for move in path.attrib["d"].split("M")[1:]
+    }
+    assert widths == {round(rung_width, 2), round(pitch, 2)}
     in_two = [cell for cell in heat_cells(root) if cell[1] >= float(two.attrib["x"]) - 0.01]
     sampled = sorted(cell for cell in in_two if cell[1] < float(two.attrib["x"]) + pitch / 2)
     # The sampled client: a fast second, an unsampled second (no cell), then 0 Mbit/s at 50 s in the
@@ -194,6 +201,40 @@ def test_up_to_ten_series_are_two_columns_on_one_phone_screen(exits, rows):
     titles = root.findall(".//s:text[@class='panel-title']", NS)
     assert len({title.attrib["x"] for title in titles}) == 2
     assert len({title.attrib["y"] for title in titles}) == rows
+
+
+def test_every_label_on_the_data_has_a_half_transparent_white_plate():
+    root = ET.fromstring(overview_chart(Collection("t", [Recording("a", sample_result())] * 2).series()))
+    plates = root.findall(".//s:rect[@class='plate']", NS)
+    labels = [t for t in root.findall(".//s:text", NS) if t.attrib["class"] != "key"]
+    assert len(plates) == len(labels) > 0
+    for plate in plates:
+        assert plate.attrib["fill"] == "#ffffff" and plate.attrib["fill-opacity"] == "0.5"
+    for label in labels:
+        assert label.attrib["fill"] == "#000000" and "opacity" not in " ".join(label.attrib)
+
+
+def test_page_layout_puts_four_panels_in_a_row_at_the_two_column_panel_size():
+    recordings = []
+    for index in range(9):
+        result = sample_result()
+        result["provenance"]["target"].update(exit_address=f"0x{index + 1:040x}", label=f"Exit {index + 1}")
+        recordings.append(Recording(str(index), result))
+    series = Collection("t", recordings).series()
+    narrow = ET.fromstring(overview_chart(series))
+    wide = ET.fromstring(overview_chart(series, 4))
+    assert wide.attrib["class"] == "overview wide" and narrow.attrib["class"] == "overview"
+    assert float(wide.attrib["viewBox"].split()[2]) == 680
+    titles = wide.findall(".//s:text[@class='panel-title']", NS)
+    assert len({title.attrib["x"] for title in titles}) == 4
+    assert len({title.attrib["y"] for title in titles}) == 3
+
+    def rung_width(root):
+        return float(root.find("s:rect[@class='rung']", NS).attrib["width"])
+
+    assert rung_width(wide) == pytest.approx(rung_width(narrow), rel=0.01)
+    # Two series have nothing to spread over four columns.
+    assert ET.fromstring(overview_chart(series[:2], 4)).attrib["class"] == "overview"
 
 
 def test_first_rung_label_is_centred_on_its_own_column():
