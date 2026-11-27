@@ -1,0 +1,23 @@
+description = "Stable 1.2.0 package on piz-palu-prod, per-user worker"
+network = "piz-palu-prod"
+
+[package]
+channel = "stable"
+version = "1.2.0"
+url = "https://download.gnosisvpn.io/linux/apt/pool/main/g/gnosisvpn/gnosisvpn_1.2.0_amd64.deb"
+sha256 = "cecfdc87a7cd10ab46ebf0d3ed4933ed5635b4baa507cc85038ceeea56fc585a"
+
+# What one 1.0.0 client asked for on 2026-11-16; assumed the same for 1.2.0; the fund step reads each client's own request.
+[funding]
+expected_wxhopr = "225.36"
+expected_xdai = "0.005"
+
+[worker]
+model = "v5-user"
+user = "gvpnbench"
+
+[host.sysctl]
+"net.core.rmem_default" = 8388608
+"net.core.rmem_max" = 16777216
+"net.core.wmem_default" = 8388608
+"net.core.wmem_max" = 16777216

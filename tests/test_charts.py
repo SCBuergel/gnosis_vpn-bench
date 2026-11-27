@@ -181,6 +181,21 @@ def test_each_client_is_a_column_of_time_cells_with_a_gap_between_rungs():
         assert path.attrib["fill"] == OVERVIEW_HEAT[int(path.attrib["data-level"])]
 
 
+@pytest.mark.parametrize(("exits", "rows"), [(5, 3), (9, 5), (10, 5)])
+def test_up_to_ten_series_are_two_columns_on_one_phone_screen(exits, rows):
+    recordings = []
+    for index in range(exits):
+        result = sample_result()
+        result["provenance"]["target"].update(exit_address=f"0x{index + 1:040x}", label=f"Exit {index + 1}")
+        recordings.append(Recording(str(index), result))
+    root = ET.fromstring(overview_chart(Collection("t", recordings).series()))
+    _, _, width, height = map(float, root.attrib["viewBox"].split())
+    assert width == 340 and height <= 660
+    titles = root.findall(".//s:text[@class='panel-title']", NS)
+    assert len({title.attrib["x"] for title in titles}) == 2
+    assert len({title.attrib["y"] for title in titles}) == rows
+
+
 def test_first_rung_label_is_centred_on_its_own_column():
     result = sample_result()
     template = result["concurrent"]["rungs"][0]

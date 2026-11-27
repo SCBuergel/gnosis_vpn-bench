@@ -210,14 +210,16 @@ def _legend(
 OVERVIEW_WIDTH = 340  # viewBox units: about one CSS pixel each on a phone
 CLIENTS_SIZE = 8  # client counts: small enough that "1" fits over the one-column first rung
 OVERVIEW_PLOT_HEIGHT = {1: 330, 2: 230, 3: 150, 4: 118}  # by number of panel columns
+OVERVIEW_TALL_GRID = 628  # units that the panel rows of a two-column grid may fill, gaps included
 TITLE_SIZE, SMALL_SIZE, VALUE_SIZE = 11, 9.5, 10
 
 
 def _columns(count: int) -> int:
-    """Panel columns: up to twelve series fit one phone screen in a 3 by 4 grid."""
+    """Panel columns: two for up to ten series (a 2 by 5 grid, which leaves each
+    client column wide; the user asked for that on 2026-11-26), three up to twelve."""
     if count <= 1:
         return 1
-    if count <= 4:
+    if count <= 10:
         return 2
     return 3 if count <= 12 else 4
 
@@ -305,6 +307,9 @@ def overview_chart(series: list[Series]) -> str:
     width = OVERVIEW_WIDTH
     cols = _columns(len(series))
     plot_height = OVERVIEW_PLOT_HEIGHT[cols]
+    if cols == 2 and len(series) > 4:
+        # Three to five rows of two panels share the phone screen that two rows fill at full height.
+        plot_height = OVERVIEW_TALL_GRID // math.ceil(len(series) / 2) - 2
     gap = 2.0  # between panels; inside a panel the only gaps are the empty columns between rungs
     # A margin of one gap on both sides, so the label of the narrow first rung
     # can sit centred on its column without leaving the image.
