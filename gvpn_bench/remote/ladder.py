@@ -1,6 +1,6 @@
 """The 1 → 2 → 3 concurrent-client ladder.
 
-For each rung, the first N clients download the origin's file at the same
+For each rung, N connected clients download the origin's file at the same
 UTC instant. Each transfer has the shared deadline; the next rung starts
 ``gap_s`` after the last transfer of the previous rung ended. The next rung
 is scheduled *before* anything else is fetched or computed so the gap holds.
@@ -11,9 +11,11 @@ connect status (often ``http_404_register``: the exit has fewer slots than
 the run has clients), and later rungs are ``not_run``.
 
 Before every rung each client must still be connected to the target exit.
-A client that dropped is reconnected once (``reconnect``); if that fails,
-the rung is ``failed`` and later rungs are ``not_run``. Nothing is measured
-through another exit or without the tunnel.
+A client that dropped is reconnected once (``reconnect``). If that fails,
+the next connected client of the run that the rung did not plan to use
+takes its place, and the rung's ``detail`` names both. Only when no such
+client is left is the rung ``failed`` and later rungs ``not_run``. Nothing
+is measured through another exit or without the tunnel.
 
 Each attempted rung records ``connection_check``: how many of the run's
 clients were connected to the target right before it, and the exit's own
@@ -250,6 +252,32 @@ def check_connected(
     return lost, [name for name, ok in retried.items() if ok]
 
 
+def pick_connected(
+    pool: list[Host],
+    count: int,
+    profile: Profile,
+    target: Target,
+    reconnect: Callable[[Host], bool] | None,
+) -> tuple[list[Host], list[str], list[str]]:
+    """(chosen, lost, reconnected): the first *count* clients of *pool* connected to the target.
+
+    Clients are checked in pool order, only as many as the rung still needs;
+    one that stays lost after its reconnect attempt is passed over for the next.
+    """
+    chosen: list[Host] = []
+    lost: list[str] = []
+    reconnected: list[str] = []
+    remaining = list(pool)
+    while len(chosen) < count and remaining:
+        batch = remaining[: count - len(chosen)]
+        remaining = remaining[len(batch) :]
+        batch_lost, batch_reconnected = check_connected(batch, profile, target, reconnect)
+        lost.extend(batch_lost)
+        reconnected.extend(batch_reconnected)
+        chosen.extend(host for host in batch if host.name not in batch_lost)
+    return chosen, lost, reconnected
+
+
 def new_attempt(data_dir: Path) -> str:
     """A UTC timestamp naming this ladder pass, unique among *data_dir*'s raw-data folders."""
     base = time.strftime("%Y%m%d%H%M%S", time.gmtime())
@@ -276,7 +304,9 @@ def run_ladder(
     """Run the rungs with *client_hosts*, the clients connected to the target.
 
     *unavailable* maps clients that did not connect to their connect status;
-    *reconnect* is tried once for a client that dropped before a rung.
+    *reconnect* is tried once for a client that dropped before a rung. A
+    client that stays lost goes to the end of the queue, so later rungs take
+    the clients that are still connected first.
     """
     unavailable = unavailable or {}
     spec = run.config.ladder
@@ -285,12 +315,13 @@ def run_ladder(
     attempt = new_attempt(data_dir)
     rungs: list[dict[str, Any]] = []
     raw_by_rung: dict[int, dict[str, dict[str, Any]]] = {}
+    hosts_by_rung: dict[int, list[Host]] = {}
+    pool = list(client_hosts)
     previous_end: float | None = None
     next_start: float | None = None
     for index, rung in enumerate(spec.rungs):
         remind(rungs, len(spec.rungs))
-        hosts = client_hosts[:rung]
-        names = [h.name for h in hosts]
+        names = [h.name for h in pool[:rung]]
         if any(r["status"] != "measured" for r in rungs):
             rungs.append(empty_rung(rung, names, "not_run", "not_run"))
             continue
@@ -303,23 +334,29 @@ def run_ladder(
             rungs.append(empty_rung(rung, names, "failed", status, detail))
             rungs[-1]["connection_check"] = connection_check(client_hosts, unavailable, profile, target)
             continue
-        lost, reconnected = check_connected(hosts, profile, target, reconnect)
+        hosts, lost, reconnected = pick_connected(pool, rung, profile, target, reconnect)
+        pool = [h for h in pool if h.name not in lost] + [h for h in pool if h.name in lost]
+        planned, names = names, [h.name for h in hosts]
+        replacements = [name for name in names if name not in planned]
         snapshot = connection_check(client_hosts, unavailable, profile, target)
         log.info(
             "rung %d: %d of %d clients connected; exit slots %s/%s in use",
             rung, snapshot["clients_connected"], snapshot["clients_total"],
             snapshot["exit_slots_in_use"], snapshot["exit_slots_total"],
         )  # fmt: skip
-        if lost:
+        if len(hosts) < rung:
             log.error("rung %d: not connected to the target: %s", rung, ", ".join(lost))
             detail = f"not connected to the target: {', '.join(lost)}"
             if reconnect is not None:
                 detail += " (one reconnect attempt failed)"
-            rungs.append(empty_rung(rung, names, "failed", "timeout", detail))
+            detail += "; no other connected client was left to take the place"
+            rungs.append(empty_rung(rung, planned, "failed", "timeout", detail))
             rungs[-1]["connection_check"] = snapshot
             continue
         start_at = next_start if next_start is not None else time.time() + FIRST_RUNG_LEAD_S
-        if reconnected:
+        if lost:
+            log.warning("rung %d: %s not connected; %s in their place", rung, ", ".join(lost), ", ".join(replacements))
+        if reconnected or lost:
             # A reconnect outlasts the gap; start afresh (gap_before_s records the real gap).
             start_at = max(start_at, time.time() + FIRST_RUNG_LEAD_S)
         if start_at - time.time() < MIN_LEAD_S:
@@ -352,10 +389,17 @@ def run_ladder(
         gap = min(item["start"] for item in raw.values()) - previous_end if previous_end else None
         previous_end = last_end
         raw_by_rung[rung] = raw
+        hosts_by_rung[rung] = hosts
         rungs.append(rung_entry(rung, raw, origin_sha256, gap))
         rungs[-1]["connection_check"] = snapshot
+        notes = []
         if reconnected:
-            note = f"reconnected before this rung: {', '.join(reconnected)}"
+            notes.append(f"reconnected before this rung: {', '.join(reconnected)}")
+        if lost:
+            notes.append(
+                f"not connected to the target: {', '.join(lost)}; measured with {', '.join(replacements)} instead"
+            )
+        for note in notes:
             rungs[-1]["detail"] = f"{rungs[-1]['detail']}; {note}" if rungs[-1]["detail"] else note
         log.info("rung %d: %s Mbit/s", rung, rungs[-1]["total_mbps"])
         for client in rungs[-1]["per_client"]:
@@ -373,7 +417,7 @@ def run_ladder(
         raw = raw_by_rung.get(rung)
         if not raw:
             continue
-        for host in client_hosts[:rung]:
+        for host in hosts_by_rung[rung]:
             pings = fetch_pings(host, attempt, rung)
             if pings is not None:
                 raw[host.name]["pings"] = pings

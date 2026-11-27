@@ -175,15 +175,69 @@ def test_dropped_client_is_reconnected_once_and_measured(run, monkeypatch):
     assert rungs[1]["detail"] == ""
 
 
-def test_failed_reconnect_fails_the_rung(run, monkeypatch):
+def test_failed_reconnect_without_another_client_fails_the_rung(run, monkeypatch):
     fake_ladder(monkeypatch, lambda host: host.name != "client1")
     monkeypatch.setattr(ladder, "launch", lambda host, **kwargs: pytest.fail("must not launch"))
     rungs = ladder.run_ladder(
-        run, run.config.profile(), run.config.target(), hosts("client1", "client2", "client3"), "192.0.2.1", "aa",
+        run, run.config.profile(), run.config.target(), hosts("client1"), "192.0.2.1", "aa",
         reconnect=lambda host: False,
     )  # fmt: skip
     assert [r["status"] for r in rungs] == ["failed", "not_run", "not_run"]
+    assert rungs[0]["failure_status"] == "timeout"
     assert "one reconnect attempt failed" in rungs[0]["detail"]
+    assert "no other connected client" in rungs[0]["detail"]
+
+
+def test_another_connected_client_takes_the_place_of_a_lost_one(run, monkeypatch):
+    fake_ladder(monkeypatch, lambda host: host.name != "client2")
+    launched: dict[int, list[str]] = {}
+    monkeypatch.setattr(ladder, "launch", lambda host, rung, **kwargs: launched.setdefault(rung, []).append(host.name))
+    fetched: dict[int, list[str]] = {}
+    monkeypatch.setattr(
+        ladder, "fetch_pings", lambda host, attempt, rung: fetched.setdefault(rung, []).append(host.name)
+    )
+    attempts = []
+
+    def reconnect(host):
+        attempts.append(host.name)
+        return False
+
+    rungs = ladder.run_ladder(
+        run, run.config.profile(), run.config.target(), hosts("client1", "client2", "client3", "client4"),
+        "192.0.2.1", "aa", reconnect=reconnect,
+    )  # fmt: skip
+    assert [r["status"] for r in rungs] == ["measured", "measured", "measured"]
+    assert {rung: sorted(names) for rung, names in launched.items()} == {
+        1: ["client1"],
+        2: ["client1", "client3"],
+        3: ["client1", "client3", "client4"],
+    }
+    assert attempts == ["client2"]  # the lost client waits at the end of the queue, not retried while others serve
+    assert rungs[0]["detail"] == ""
+    assert rungs[1]["detail"] == "not connected to the target: client2; measured with client3 instead"
+    assert rungs[2]["detail"] == ""
+    assert sorted(c["client"] for c in rungs[1]["per_client"]) == ["client1", "client3"]
+    assert {rung: sorted(names) for rung, names in fetched.items()} == launched | {
+        rung: sorted(names) for rung, names in launched.items()
+    }
+
+
+def test_lost_client_is_tried_again_only_when_the_rung_needs_it(run, monkeypatch):
+    fake_ladder(monkeypatch, lambda host: host.name != "client1")
+    attempts = []
+
+    def reconnect(host):
+        attempts.append(host.name)
+        return False
+
+    rungs = ladder.run_ladder(
+        run, run.config.profile(), run.config.target(), hosts("client1", "client2", "client3"), "192.0.2.1", "aa",
+        reconnect=reconnect,
+    )  # fmt: skip
+    assert [r["status"] for r in rungs] == ["measured", "measured", "failed"]
+    assert attempts == ["client1", "client1"]
+    assert rungs[2]["failure_status"] == "timeout"
+    assert rungs[2]["clients"] == ["client2", "client3", "client1"]
 
 
 def test_step_ladder_passes_only_connected_clients(run, monkeypatch):

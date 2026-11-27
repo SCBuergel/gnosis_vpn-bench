@@ -94,9 +94,10 @@ def test_missing_client_result_fails_the_rung_and_keeps_earlier_ones(run, monkey
     assert len(list(run.data.glob("*/rung1-client1.json"))) == 1
 
 
-def test_disconnected_client_fails_rung(run, monkeypatch):
+def test_rung_fails_when_no_connected_client_is_left(run, monkeypatch):
     hosts = [FakeHost(lambda a, d: ok(), name=f"client{i}") for i in (1, 2, 3)]
-    monkeypatch.setattr(ladder, "still_connected", lambda host, profile, target: host.name != "client1")
+    monkeypatch.setattr(ladder, "still_connected", lambda host, profile, target: False)
+    monkeypatch.setattr(ladder, "connection_state", lambda host, profile, target: (False, None))
     monkeypatch.setattr(ladder, "launch", lambda host, **kwargs: pytest.fail("must not launch"))
     rungs = ladder.run_ladder(run, run.config.profile(), run.config.target(), hosts, "192.0.2.1", "aa")
     assert [r["status"] for r in rungs] == ["failed", "not_run", "not_run"]

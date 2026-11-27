@@ -99,7 +99,10 @@ or once when the exit already reports no free slot. The ladder then uses
 only the connected clients: a rung needing more fails with that client's
 status (usually `http_404_register`). A client that dropped before a rung
 is reconnected once; the rung's `detail` says so, and its `gap_before_s`
-shows the real gap.
+shows the real gap. If the reconnect fails, the next connected client the
+rung did not plan to use takes its place (the `detail` names both), so
+plan one or two clients more than the highest rung. The rung fails with
+`timeout` only when no connected client is left.
 
 ## The usual way: `execute`
 
