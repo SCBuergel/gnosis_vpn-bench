@@ -240,10 +240,16 @@ def check_connected(
     profile: Profile,
     target: Target,
     reconnect: Callable[[Host], bool] | None,
+    unproven: frozenset[str] = frozenset(),
 ) -> tuple[list[str], list[str]]:
-    """(lost, reconnected) client names; each lost client gets one reconnect attempt."""
-    connected = parallel(partial(still_connected, profile=profile, target=target), hosts)
-    dropped = [h for h in hosts if not connected[h.name]]
+    """(lost, reconnected) client names; each lost client gets one reconnect attempt.
+
+    A client in *unproven* failed an earlier reconnect: its worker's word is
+    not enough, only a reconnect that proves the tunnel brings it back.
+    """
+    asked = [h for h in hosts if h.name not in unproven]
+    connected = parallel(partial(still_connected, profile=profile, target=target), asked) if asked else {}
+    dropped = [h for h in hosts if not connected.get(h.name, False)]
     if not dropped or reconnect is None:
         return [h.name for h in dropped], []
     log.warning("reconnecting %s to the target", ", ".join(h.name for h in dropped))
@@ -258,6 +264,7 @@ def pick_connected(
     profile: Profile,
     target: Target,
     reconnect: Callable[[Host], bool] | None,
+    unproven: frozenset[str] = frozenset(),
 ) -> tuple[list[Host], list[str], list[str]]:
     """(chosen, lost, reconnected): the first *count* clients of *pool* connected to the target.
 
@@ -271,7 +278,7 @@ def pick_connected(
     while len(chosen) < count and remaining:
         batch = remaining[: count - len(chosen)]
         remaining = remaining[len(batch) :]
-        batch_lost, batch_reconnected = check_connected(batch, profile, target, reconnect)
+        batch_lost, batch_reconnected = check_connected(batch, profile, target, reconnect, unproven)
         lost.extend(batch_lost)
         reconnected.extend(batch_reconnected)
         chosen.extend(host for host in batch if host.name not in batch_lost)
@@ -317,6 +324,7 @@ def run_ladder(
     raw_by_rung: dict[int, dict[str, dict[str, Any]]] = {}
     hosts_by_rung: dict[int, list[Host]] = {}
     pool = list(client_hosts)
+    unproven: set[str] = set()  # failed a reconnect; back only after one that proves the tunnel
     previous_end: float | None = None
     next_start: float | None = None
     for index, rung in enumerate(spec.rungs):
@@ -334,7 +342,8 @@ def run_ladder(
             rungs.append(empty_rung(rung, names, "failed", status, detail))
             rungs[-1]["connection_check"] = connection_check(client_hosts, unavailable, profile, target)
             continue
-        hosts, lost, reconnected = pick_connected(pool, rung, profile, target, reconnect)
+        hosts, lost, reconnected = pick_connected(pool, rung, profile, target, reconnect, frozenset(unproven))
+        unproven = (unproven | set(lost)) - set(reconnected)
         pool = [h for h in pool if h.name not in lost] + [h for h in pool if h.name in lost]
         planned, names = names, [h.name for h in hosts]
         replacements = [name for name in names if name not in planned]
@@ -399,6 +408,8 @@ def run_ladder(
             notes.append(
                 f"not connected to the target: {', '.join(lost)}; measured with {', '.join(replacements)} instead"
             )
+        if not notes and names != [h.name for h in client_hosts[:rung]]:
+            notes.append(f"measured with {', '.join(names)} (an earlier rung replaced a lost client)")
         for note in notes:
             rungs[-1]["detail"] = f"{rungs[-1]['detail']}; {note}" if rungs[-1]["detail"] else note
         log.info("rung %d: %s Mbit/s", rung, rungs[-1]["total_mbps"])
