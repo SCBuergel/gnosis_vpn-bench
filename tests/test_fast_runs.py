@@ -3,6 +3,7 @@ connected-only rungs, one reconnect before a rung, the pre-flight indexer
 check and the 90 s default deadline. All offline."""
 
 import dataclasses
+import re
 import time
 from unittest.mock import MagicMock
 
@@ -571,4 +572,4 @@ def test_detail_charts_are_smaller_than_the_page_and_the_readme():
     details = [path for path in charts if not path.endswith("overview.png")]
     assert details
     for path in details:
-        assert f'<img src="{path}"' in readme and 'width="560">' in readme
+        assert re.search(rf'<img src="{re.escape(path)}" alt="[^"]*" width="560">', readme)

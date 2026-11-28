@@ -499,7 +499,10 @@ def cmd_results_combine(args: argparse.Namespace) -> int:
     members = [available[name] for name in args.recordings]
     try:
         asked = getattr(args, "summary", None)
-        summary = publish.clean_summary(asked) if asked else ""
+        if asked:
+            summary = publish.clean_summary(asked)
+        else:
+            summary = publish.existing_summary(repo, args.name, args.recordings) if args.name else ""
         report = publish.stage_report(
             members, name=args.name, title=args.title, links=dict(args.link or []), summary=summary
         )

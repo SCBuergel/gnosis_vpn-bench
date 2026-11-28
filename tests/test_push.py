@@ -225,6 +225,11 @@ def test_cli_push_two_locations_then_combine_and_link(tmp_path, monkeypatch, cap
     assert publish.existing_summary(repo, "both-again", names) == meta["summary"]
     assert publish.existing_summary(repo, "both-again", names[:1]) == ""
     assert publish.existing_summary(repo, "never-made", names) == ""
+    # Combining the same recordings again keeps it; a new --summary replaces it.
+    assert runcli.cmd_results_combine(ns(recordings=names, name="both-again", title="Both")) == 0
+    assert json.loads((repo / "reports" / "both-again" / "report.json").read_text())["summary"] == meta["summary"]
+    assert runcli.cmd_results_combine(ns(recordings=names, name="both-again", title="Both", summary="New.")) == 0
+    assert json.loads((repo / "reports" / "both-again" / "report.json").read_text())["summary"] == "New."
     capsys.readouterr()
 
 
