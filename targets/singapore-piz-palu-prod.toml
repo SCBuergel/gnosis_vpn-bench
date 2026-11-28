@@ -1,0 +1,6 @@
+label = "GVPN-SG-1"
+exit_address = "0xd7d782b5fd71eade4dd5ce5bf1ae3997599ab303"
+network = "piz-palu-prod"
+profile = "v1_2-piz-palu-prod"
+location = "Singapore"
+notes = "Registered as gvpn:exit on the piz-palu-prod indexer on 2026-11-27 (name GVPN-SG-1, location Singapore in its metadata)."
