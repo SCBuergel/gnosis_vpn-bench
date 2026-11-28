@@ -475,7 +475,9 @@ def cmd_results_push(args: argparse.Namespace) -> int:
     name = args.report_name or _single_run_id(args.run)
     try:
         links = {**(publish.existing_links(repo, name) if name else {}), **dict(args.link or [])}
-        staged.append(publish.stage_report(recordings, name=name, title=args.title, links=links))
+        # A push of the same recordings again (after `recover`) keeps the report's summary.
+        summary = publish.existing_summary(repo, name, [r.name for r in recordings]) if name else ""
+        staged.append(publish.stage_report(recordings, name=name, title=args.title, links=links, summary=summary))
     except ValueError as error:
         print(error)
         return 2
@@ -496,7 +498,11 @@ def cmd_results_combine(args: argparse.Namespace) -> int:
         return 2
     members = [available[name] for name in args.recordings]
     try:
-        report = publish.stage_report(members, name=args.name, title=args.title, links=dict(args.link or []))
+        asked = getattr(args, "summary", None)
+        summary = publish.clean_summary(asked) if asked else ""
+        report = publish.stage_report(
+            members, name=args.name, title=args.title, links=dict(args.link or []), summary=summary
+        )
     except ValueError as error:
         print(error)
         return 2
@@ -539,8 +545,36 @@ def cmd_results_link(args: argparse.Namespace) -> int:
     recordings = publish.repo_recordings(repo)
     members = [recordings[name] for name in meta["recordings"]]
     links = {**meta.get("links", {}), args.label: args.url}
-    staged = publish.stage_report(members, name=args.report, title=meta["title"], links=links)
+    staged = publish.stage_report(
+        members, name=args.report, title=meta["title"], links=links, summary=meta.get("summary", "")
+    )
     return _publish(args, repo, [staged], f"Link {args.label} for {args.report}")
+
+
+def cmd_results_summarize(args: argparse.Namespace) -> int:
+    """Put one short paragraph on what happened under a report's first chart and rebuild it."""
+    from .results import publish
+
+    repo = _results_repo(args)
+    if repo is None:
+        return 2
+    try:
+        name = publish.folder_name(args.report)
+        summary = publish.clean_summary(args.text)
+    except ValueError as error:
+        print(error)
+        return 2
+    meta_file = repo / "reports" / name / "report.json"
+    if name != args.report or not meta_file.exists():
+        print(f"No report {args.report} in {repo}/reports")
+        return 2
+    meta = json.loads(meta_file.read_text())
+    recordings = publish.repo_recordings(repo)
+    members = [recordings[member] for member in meta["recordings"]]
+    staged = publish.stage_report(
+        members, name=args.report, title=meta["title"], links=meta.get("links", {}), summary=summary
+    )
+    return _publish(args, repo, [staged], f"Summary for {args.report}")
 
 
 def _link_pair(text: str) -> tuple[str, str]:
@@ -761,6 +795,7 @@ def add_run_commands(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--name", help="folder name under reports/ (default: start time + exits + profiles)")
     p.add_argument("--title", help="report title")
     p.add_argument("--link", action="append", type=_link_pair, metavar="LABEL=URL", help="link shown on the report")
+    p.add_argument("--summary", help="one short paragraph on what happened, shown under the first chart")
     common(p)
     p.set_defaults(run_func=cmd_results_combine)
 
@@ -774,6 +809,12 @@ def add_run_commands(sub: argparse._SubParsersAction) -> None:
     p.add_argument("url")
     common(p)
     p.set_defaults(run_func=cmd_results_link)
+
+    p = results_sub.add_parser("summarize", help="put a one-paragraph summary under a report's first chart")
+    p.add_argument("report", help="folder name under reports/")
+    p.add_argument("text", help="one short paragraph of plain text")
+    common(p)
+    p.set_defaults(run_func=cmd_results_summarize)
 
     p = sub.add_parser(
         "execute",

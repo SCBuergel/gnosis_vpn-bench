@@ -524,3 +524,51 @@ def test_report_puts_the_overview_chart_first_and_shows_client_system_load():
     system = {"cpu_mean_pct": 12.34, "cpu_max_pct": 40.0, "mem_available_min_mib": 6100.4, "load1_max": 1.5}
     assert _system_cells(system) == ["12.3", "40.0", "6,100", "1.50"]
     assert _system_cells(None) == ["n/a"] * 4
+
+
+def test_report_links_the_exact_tool_commit_under_the_first_chart():
+    from gvpn_bench.results.collection import Collection, Recording
+    from gvpn_bench.results.markdown import render_markdown
+    from gvpn_bench.results.render import render_collection
+    from gvpn_bench.results.report_model import Links, Paragraph, _concurrent
+    from tests.sample_result import sample_result
+
+    clean, dirty, odd = sample_result(), sample_result(), sample_result()
+    clean["provenance"]["bench"]["commit"] = "0123456789ab"
+    dirty["provenance"]["bench"]["commit"] = "ba9876543210-dirty"
+    odd["provenance"]["bench"]["commit"] = "v1.2 <b>"
+    collection = Collection("t", [Recording("a", clean), Recording("b", dirty)], "All went well.")
+    blocks = _concurrent(collection)
+    assert blocks[2] == Paragraph("Summary (written by an AI from these results): All went well.")
+    assert blocks[3] == Links(
+        "Measured with (ba9876543210 had uncommitted local changes)",
+        [
+            ("gnosis_vpn-bench at 0123456789ab", "https://github.com/SCBuergel/gnosis_vpn-bench/tree/0123456789ab"),
+            ("gnosis_vpn-bench at ba9876543210", "https://github.com/SCBuergel/gnosis_vpn-bench/tree/ba9876543210"),
+        ],
+    )
+    page = render_collection(collection)
+    assert '<a href="https://github.com/SCBuergel/gnosis_vpn-bench/tree/0123456789ab">' in page
+    readme, _ = render_markdown(collection)
+    assert (
+        "[gnosis_vpn-bench at 0123456789ab](https://github.com/SCBuergel/gnosis_vpn-bench/tree/0123456789ab)" in readme
+    )
+    # A commit that is no hash is shown as text and never becomes part of a link.
+    unknown = _concurrent(Collection("t", [Recording("c", odd)]))
+    assert unknown[2] == Paragraph("Measured with gnosis_vpn-bench v1.2 <b>", muted=True)
+    assert "tree/v1.2" not in render_collection(Collection("t", [Recording("c", odd)]))
+
+
+def test_detail_charts_are_smaller_than_the_page_and_the_readme():
+    from gvpn_bench.results.collection import Collection, Recording
+    from gvpn_bench.results.markdown import render_markdown
+    from gvpn_bench.results.render import CSS
+    from tests.sample_result import sample_result
+
+    assert "svg{width:100%;max-width:560px;" in CSS
+    readme, charts = render_markdown(Collection("t", [Recording("a", sample_result())]))
+    assert "![" in readme and "](charts/overview.png)" in readme
+    details = [path for path in charts if not path.endswith("overview.png")]
+    assert details
+    for path in details:
+        assert f'<img src="{path}"' in readme and 'width="560">' in readme

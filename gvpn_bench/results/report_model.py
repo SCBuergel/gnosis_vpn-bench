@@ -16,6 +16,7 @@ Missing values render as "n/a" with their status, never as 0.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -51,7 +52,42 @@ class Chart:
     draw: Callable[[Theme], str]
 
 
-Block = Heading | Paragraph | Table | Chart
+@dataclass(frozen=True)
+class Links:
+    text: str  # what the links are, before them
+    links: list[tuple[str, str]]  # (label, https URL)
+
+
+Block = Heading | Paragraph | Table | Chart | Links
+
+BENCH_REPO_URL = "https://github.com/SCBuergel/gnosis_vpn-bench"
+_COMMIT = re.compile(r"[0-9a-f]{7,40}")
+
+
+def _lead(collection: Collection) -> list[Block]:
+    """Right under the first chart: the summary, then the exact tool version that measured."""
+    blocks: list[Block] = []
+    if collection.summary:
+        blocks.append(Paragraph(f"Summary (written by an AI from these results): {collection.summary}"))
+    commits = sorted({str(r.result["provenance"]["bench"].get("commit") or "") for r in collection.recordings} - {""})
+    links = []
+    notes = []
+    for commit in commits:
+        clean = commit.removesuffix("-dirty")
+        if not _COMMIT.fullmatch(clean):
+            notes.append(commit)
+            continue
+        links.append((f"gnosis_vpn-bench at {clean}", f"{BENCH_REPO_URL}/tree/{clean}"))
+        if clean != commit:
+            notes.append(f"{clean} had uncommitted local changes")
+    if links:
+        text = "Measured with"
+        if notes:
+            text = f"Measured with ({'; '.join(notes)})"
+        blocks.append(Links(text, links))
+    elif notes:
+        blocks.append(Paragraph(f"Measured with gnosis_vpn-bench {', '.join(notes)}", muted=True))
+    return blocks
 
 
 def fmt(value: Any, digits: int = 2) -> str:
@@ -131,6 +167,7 @@ def _concurrent(collection: Collection) -> list[Block]:
     if not with_ladder:
         return [
             *blocks,
+            *_lead(collection),
             Paragraph("No recording has a concurrent-load ladder. That is not 0 Mbit/s.", muted=True),
         ]
     details: list[Block] = [*_schedule(collection)]
@@ -176,6 +213,7 @@ def _concurrent(collection: Collection) -> list[Block]:
             lambda t: overview_chart(series, t.overview_columns),
         ),
     )
+    blocks[2:2] = _lead(collection)
     rungs = sorted({p.clients for s in series for p in s.points()} | {r for s in series for r, _ in s.missing_rungs()})
     rows = []
     for s in series:

@@ -112,14 +112,29 @@ def report_name(recordings: list[Recording]) -> str:
     return timestamp_name(min(r.result["run"]["created_at"] for r in recordings))
 
 
+SUMMARY_MAX_CHARS = 1200
+
+
+def clean_summary(text: str) -> str:
+    """One paragraph of plain text, or ValueError."""
+    summary = " ".join(text.split())
+    if not summary:
+        raise ValueError("The summary is empty")
+    if len(summary) > SUMMARY_MAX_CHARS:
+        raise ValueError(f"The summary has {len(summary)} characters; keep it to one short paragraph")
+    return summary
+
+
 def report_files(
-    name: str, title: str, recordings: list[Recording], links: dict[str, str]
+    name: str, title: str, recordings: list[Recording], links: dict[str, str], summary: str = ""
 ) -> dict[str, str | PngChart]:
-    collection = Collection(title, recordings)
+    collection = Collection(title, recordings, summary)
     link_lines = [f"[{label}]({url})" for label, url in links.items()]
     link_lines += [f"[{r.name}](../../runs/{r.name}/)" for r in sorted(recordings, key=lambda r: r.started)]
     readme, charts = render_markdown(collection, extra_links=link_lines)
-    meta = {"title": title, "recordings": [r.name for r in recordings], "links": links}
+    meta: dict[str, Any] = {"title": title, "recordings": [r.name for r in recordings], "links": links}
+    if summary:
+        meta["summary"] = summary
     return {"report.json": _json(meta), "report.html": render_collection(collection), "README.md": readme, **charts}
 
 
@@ -136,10 +151,11 @@ def stage_report(
     name: str | None = None,
     title: str | None = None,
     links: dict[str, str] | None = None,
+    summary: str = "",
 ) -> Staged:
     name = folder_name(name) if name else report_name(recordings)
     title = title or default_report_title(recordings)
-    return Staged(f"reports/{name}", report_files(name, title, recordings, links or {}))
+    return Staged(f"reports/{name}", report_files(name, title, recordings, links or {}, summary))
 
 
 # -- reading the repository ------------------------------------------------------
@@ -149,6 +165,15 @@ def existing_links(repo: Path, name: str) -> dict[str, str]:
     """Links already attached to reports/<name> (kept when the report is regenerated)."""
     meta = repo / "reports" / folder_name(name) / "report.json"
     return json.loads(meta.read_text()).get("links", {}) if meta.exists() else {}
+
+
+def existing_summary(repo: Path, name: str, recordings: list[str]) -> str:
+    """The summary of reports/<name>, kept only while the report covers the same recordings."""
+    meta_file = repo / "reports" / folder_name(name) / "report.json"
+    if not meta_file.exists():
+        return ""
+    meta = json.loads(meta_file.read_text())
+    return str(meta.get("summary", "")) if sorted(meta.get("recordings", [])) == sorted(recordings) else ""
 
 
 def repo_recordings(repo: Path) -> dict[str, Recording]:
@@ -339,7 +364,12 @@ def rebuild_all(repo: Path) -> list[Staged]:
     for name, meta in repo_reports(repo).items():
         members = [recordings[n] for n in meta["recordings"] if n in recordings]
         if members:
-            staged.append(Staged(f"reports/{name}", report_files(name, meta["title"], members, meta.get("links", {}))))
+            staged.append(
+                Staged(
+                    f"reports/{name}",
+                    report_files(name, meta["title"], members, meta.get("links", {}), meta.get("summary", "")),
+                )
+            )
     return staged
 
 

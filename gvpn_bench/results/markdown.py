@@ -12,9 +12,10 @@ from html import escape
 
 from .charts import FILE_THEME, PngChart
 from .collection import Collection
-from .report_model import Block, Chart, Heading, Paragraph, Table, build, fmt, subtitle
+from .report_model import Block, Chart, Heading, Links, Paragraph, Table, build, fmt, subtitle
 
 CHART_DIR = "charts"
+DETAIL_CHART_WIDTH = 560  # px in the README, as in report.html
 
 
 def _text(text: str) -> str:
@@ -63,5 +64,10 @@ def _block(block: Block, charts: dict[str, PngChart]) -> str:
         path = f"{CHART_DIR}/{block.name}.png"
         charts[path] = PngChart(svg)
         alt = _text(block.alt).replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]").replace("\n", " ")
-        return f"![{alt}]({path})"
+        if block.name == "overview":
+            return f"![{alt}]({path})"
+        # The line charts are details: about half the width GitHub would give them.
+        return f'<img src="{path}" alt="{escape(block.alt, quote=True)}" width="{DETAIL_CHART_WIDTH}">'
+    if isinstance(block, Links):
+        return f"_{_text(block.text)}_ " + ", ".join(f"[{_text(label)}]({url})" for label, url in block.links)
     raise TypeError(block)

@@ -208,7 +208,23 @@ def test_cli_push_two_locations_then_combine_and_link(tmp_path, monkeypatch, cap
     assert runcli.cmd_results_link(ns(report="both-again", label="Claude app", url="https://claude.ai/artifact/x")) == 0
     assert "Claude app" in (repo / "README.md").read_text()
     assert runcli.cmd_results_combine(ns(recordings=["missing"], name=None)) == 2
+    # A summary sits right under the first chart, survives a rebuild and a link, and is one paragraph.
+    told = "Both exits carried every rung.\nNothing was refused."
+    assert runcli.cmd_results_summarize(ns(report="both-again", text=told)) == 0
     assert runcli.cmd_results_rebuild(ns()) == 0
+    assert runcli.cmd_results_link(ns(report="both-again", label="Other", url="https://claude.ai/artifact/y")) == 0
+    meta = json.loads((repo / "reports" / "both-again" / "report.json").read_text())
+    assert meta["summary"] == "Both exits carried every rung. Nothing was refused."
+    page = (repo / "reports" / "both-again" / "report.html").read_text()
+    assert page.index("</svg>") < page.index("Both exits carried every rung.") < page.index("<table")
+    assert "Both exits carried every rung." in (repo / "reports" / "both-again" / "README.md").read_text()
+    assert runcli.cmd_results_summarize(ns(report="both-again", text="  ")) == 2
+    assert runcli.cmd_results_summarize(ns(report="both-again", text="x" * 2000)) == 2
+    assert runcli.cmd_results_summarize(ns(report="nope", text="fine")) == 2
+    # The summary belongs to a set of recordings: the same report name over other recordings starts without one.
+    assert publish.existing_summary(repo, "both-again", names) == meta["summary"]
+    assert publish.existing_summary(repo, "both-again", names[:1]) == ""
+    assert publish.existing_summary(repo, "never-made", names) == ""
     capsys.readouterr()
 
 

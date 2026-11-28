@@ -187,7 +187,7 @@ directory.
 | Folder | Files |
 |--------|-------|
 | `runs/YYYY-MM-DD--HH-MM-SS/` (one recording) | `result.json`, `provenance.json`, `report.html`, `README.md`, `charts/*.png` |
-| `reports/<name>/` (one or more recordings) | `report.json` (`title`, `recordings` = folder names under `runs/`, `links`), `report.html`, `README.md`, `charts/*.png` |
+| `reports/<name>/` (one or more recordings) | `report.json` (`title`, `recordings` = folder names under `runs/`, `links`, optional `summary`), `report.html`, `README.md`, `charts/*.png` |
 | repository root | `README.md`, the index of all reports and recordings |
 
 Never published: `run.toml`, `state/`, `data/`, logs, keys, backups.

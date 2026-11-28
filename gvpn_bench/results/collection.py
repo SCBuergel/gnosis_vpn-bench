@@ -159,6 +159,7 @@ class Series:
 class Collection:
     title: str
     recordings: list[Recording]
+    summary: str = ""  # one short paragraph on what happened, written for the report (report.json)
 
     def series(self) -> list[Series]:
         """Group recordings; label only with what differs across the collection."""

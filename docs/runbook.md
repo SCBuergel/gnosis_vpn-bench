@@ -392,8 +392,16 @@ Other commands:
 ```bash
 ./gnosis_vpn-bench results combine REC1 REC2 ... [--title T]   # report over recordings already in the repo
 ./gnosis_vpn-bench results link REPORT "Claude app" https://claude.ai/artifact/…
+./gnosis_vpn-bench results summarize REPORT "One short paragraph."   # shown right under the first chart
 ./gnosis_vpn-bench results rebuild                             # regenerate every page after a renderer change
 ```
+
+A report shows, right under its first chart, its summary (one paragraph in
+plain words on what happened in these recordings: no list of numbers) and a
+permalink to the gnosis_vpn-bench commit that measured them
+(`provenance.bench.commit`). The summary is kept while the report covers
+the same recordings. The line charts further down are details and are
+shown at most 560 px wide.
 
 Every command scans all generated files and refuses private keys, tokens
 and VM or other public IP addresses, writes only allow-listed file names,
